@@ -1,6 +1,5 @@
-import { generateText, Output, type ModelMessage } from "ai";
 import { z } from "zod";
-import { costOf } from "./ideas";
+import { askJson, type Part } from "./llm";
 import type { GroupStat, OwnPostStat, PageAnalysis, PageConfig, Reasoning } from "./types";
 
 const schema = z.object({
@@ -53,7 +52,7 @@ async function imageBytes(url: string): Promise<{ data: Uint8Array; type: string
   try {
     const r = await fetch(url, { signal: AbortSignal.timeout(6000) });
     const type = r.headers.get("content-type") ?? "";
-    if (!r.ok || !type.startsWith("image/")) return null;
+    if (!r.ok || !/^image\/(jpeg|png|gif|webp)/.test(type)) return null;
     const buf = new Uint8Array(await r.arrayBuffer());
     return buf.byteLength > 3_500_000 ? null : { data: buf, type: type.split(";")[0] };
   } catch {
@@ -96,28 +95,22 @@ Be specific (e.g. "nostalgic 90s photos with a one-line question" rather than "e
   // Show the model the 12 most shared and the 6 least shared images, so it can judge the visuals too.
   const picks = [...posts.slice(0, 12), ...posts.slice(-6)].filter((p, i, a) => p.image && a.findIndex((q) => q.id === p.id) === i);
   const imgs = (await Promise.all(picks.map(async (p) => ({ p, img: await imageBytes(p.image!) })))).filter((x) => x.img);
-  const content: Extract<ModelMessage, { role: "user" }>["content"] = [{ type: "text", text: intro }];
+  const parts: Part[] = [{ type: "text", text: intro }];
   for (const { p, img } of imgs) {
-    content.push({ type: "text", text: `Image of post [${posts.indexOf(p)}]:` });
-    content.push({ type: "file", mediaType: img!.type, data: { type: "data", data: img!.data } });
+    parts.push({ type: "text", text: `Image of post [${posts.indexOf(p)}]:` });
+    parts.push({ type: "image", data: img!.data, mediaType: img!.type });
   }
 
   const call = (withImages: boolean) =>
-    generateText({
-      model: args.model,
-      reasoning: args.reasoning,
-      output: Output.object({ schema }),
-      messages: [{ role: "user", content: withImages ? content : intro }],
-      maxOutputTokens: 32000,
-    });
+    askJson({ model: args.model, effort: args.reasoning, schema, parts: withImages ? parts : parts.slice(0, 1) });
   let result;
   try {
     result = await call(imgs.length > 0);
   } catch (e) {
-    if (!imgs.length) throw e;
+    if (!imgs.length || /ANTHROPIC_API_KEY/.test(String(e))) throw e;
     result = await call(false);
   }
-  const out = result.output;
+  const out = result.data;
 
   const labeled = posts.map((p, n) => {
     const l = out.posts.find((x) => x.n === n);
@@ -139,7 +132,7 @@ Be specific (e.g. "nostalgic 90s photos with a one-line question" rather than "e
     byWeekday: groupBy(labeled, (p) => (p.postedAt ? WEEKDAYS[new Date(p.postedAt).getUTCDay()] : undefined)),
     suggestedKeywords: out.suggestedKeywords.slice(0, 12),
     searchPhrases: out.searchPhrases.slice(0, 4),
-    costUsd: costOf(result),
+    costUsd: result.costUsd,
   };
   return { analysis, posts: labeled.sort((a, b) => b.shareRatio - a.shareRatio) };
 }

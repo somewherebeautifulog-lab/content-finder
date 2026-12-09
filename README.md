@@ -40,9 +40,10 @@ ran today is skipped. "Find ideas now" in the app does the same on demand.
 | `CRON_SECRET` | random string, protects the schedule route |
 | `MONID_API_KEY` | from https://app.monid.ai/access/api-keys |
 | `BLOB_READ_WRITE_TOKEN` | added automatically when the Blob store is connected |
-| `AI_MODEL` (optional) | default `anthropic/claude-opus-5.5` (reasoning: high), both editable in Settings |
+| `ANTHROPIC_API_KEY` | your Anthropic API key (console.anthropic.com → API keys). All AI calls go straight to Anthropic; no Vercel AI Gateway. |
+| `AI_MODEL` (optional) | default `claude-opus-5-5` (effort: high), both editable in Settings |
 
-AI calls authenticate to the AI Gateway automatically on Vercel (OIDC).
+AI usage is billed by Anthropic to the account that owns the key.
 
 ## Adding the other pages
 

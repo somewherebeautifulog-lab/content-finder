@@ -1,4 +1,4 @@
-import { generateText, Output } from "ai";
+import { askJson } from "./llm";
 import { z } from "zod";
 import type { Idea, Item, OwnPostStat, PageAnalysis, PageConfig, Reasoning } from "./types";
 
@@ -21,14 +21,6 @@ export interface WriteResult {
   ideas: Omit<Idea, "id" | "createdAt" | "status">[];
   searchPhrases: string[];
   costUsd: number;
-}
-
-export function costOf(result: { usage?: { inputTokens?: number; outputTokens?: number }; providerMetadata?: unknown }): number {
-  const gw = (result.providerMetadata as { gateway?: { cost?: string | number } } | undefined)?.gateway;
-  if (gw?.cost !== undefined && !isNaN(Number(gw.cost))) return Number(gw.cost);
-  const inRate = Number(process.env.AI_INPUT_USD_PER_M || 4);
-  const outRate = Number(process.env.AI_OUTPUT_USD_PER_M || 20);
-  return ((result.usage?.inputTokens || 0) * inRate + (result.usage?.outputTokens || 0) * outRate) / 1e6;
 }
 
 /** Writes one batch of ideas. Called in batches so long outputs stay reliable. */
@@ -75,14 +67,12 @@ ${args.avoid.slice(-150).map((t) => `  • ${t}`).join("\n") || "  (none yet)"}
 - imageIdea: describe the single image (photo / quote card / meme layout) concretely.
 - sourceRefs: the [numbers] of the inspiration posts you built on.`;
 
-  const result = await generateText({
+  const { data: out, costUsd } = await askJson({
     model: args.model,
-    reasoning: args.reasoning,
-    output: Output.object({ schema: ideaSchema }),
-    prompt,
-    maxOutputTokens: 32000,
+    effort: args.reasoning,
+    schema: ideaSchema,
+    parts: [{ type: "text", text: prompt }],
   });
-  const out = result.output;
   return {
     ideas: out.ideas.map((i) => {
       const refs = i.sourceRefs.map((n) => candidates[n]).filter(Boolean);
@@ -102,6 +92,6 @@ ${args.avoid.slice(-150).map((t) => `  • ${t}`).join("\n") || "  (none yet)"}
       };
     }),
     searchPhrases: out.searchPhrases.slice(0, 4),
-    costUsd: costOf(result),
+    costUsd,
   };
 }

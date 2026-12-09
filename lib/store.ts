@@ -56,7 +56,7 @@ export function newPage(name = "My page"): PageConfig {
 
 const DEFAULT_CONFIG: AppConfig = {
   monthlyCapUsd: 20,
-  aiModel: process.env.AI_MODEL || "anthropic/claude-opus-5.5",
+  aiModel: process.env.AI_MODEL || "claude-opus-5-5",
   aiReasoning: "high",
   pages: [],
 };
@@ -65,6 +65,8 @@ export async function getConfig(): Promise<AppConfig> {
   const cfg = { ...DEFAULT_CONFIG, ...(await readJson<Partial<AppConfig>>("config.json", DEFAULT_CONFIG)) } as AppConfig;
   // The first version defaulted to Sonnet 5.5; the owner chose Opus 5.5 (high reasoning) instead.
   if (cfg.aiModel === "anthropic/claude-sonnet-5.5") cfg.aiModel = DEFAULT_CONFIG.aiModel;
+  // Calls now go straight to Anthropic, which names models "claude-opus-5-5".
+  cfg.aiModel = cfg.aiModel.replace(/^anthropic\//, "").replace(/(\d)\.(\d)/g, "$1-$2");
   cfg.pages = cfg.pages.map((p) => ({ ...newPage(), ...p, sources: { ...DEFAULT_SOURCES, ...p.sources } }));
   return cfg;
 }
