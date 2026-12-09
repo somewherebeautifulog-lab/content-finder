@@ -1,6 +1,6 @@
 import { addSpend, getCandidates, getConfig, getIdeas, getSpend, getState, saveCandidates, saveIdeas, saveState } from "./store";
 import { getRun, isTerminal, runError, startRun } from "./monid";
-import { normalize, planOwn, planSearch, type RunSpec } from "./sources";
+import { fbUrl, normalize, planSearch, type RunSpec } from "./sources";
 import { analyzeOwn, rankItems } from "./score";
 import { DupChecker } from "./dedupe";
 import { writeIdeas } from "./ideas";
@@ -89,15 +89,87 @@ async function preflight(pageId: string, est: number) {
   return { cfg, page, state } as const;
 }
 
-/** Step 1: fetch the page's own latest 50 posts; the analysis runs once they are collected. */
+const OWN_TARGET = 50;
+const OWN_CALL_USD = 0.00116;
+// AnyAPI sources that can read country-limited pages and report shares, best first.
+const OWN_ROUTES = ["anonymous-giraffe-5e3cbaa1", "anonymous-giraffe", "tiger"];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function runToEnd(r: Awaited<ReturnType<typeof startRun>>) {
+  for (let i = 0; i < 30 && !isTerminal(r) && r.runId; i++) {
+    await sleep(1500);
+    r = await getRun(r.runId);
+  }
+  return r;
+}
+
+/**
+ * Reads the page's latest posts page by page (1-2 posts per call). Uses AnyAPI because the
+ * plain scraper sees nothing on pages with a country limit. Stays on the source that
+ * answered first, since its cursor only works there.
+ */
+async function fetchOwnPosts(page: PageConfig, jobId: string): Promise<RunRef> {
+  const ref: RunRef = { source: "own", query: page.url, platform: "facebook", done: true, costUsd: 0, items: [] };
+  const seen = new Set<string>();
+  let route: string | undefined;
+  let cursor: string | undefined;
+  let lastError = "";
+  const t0 = Date.now();
+  for (let call = 0; call < 60 && ref.items.length < OWN_TARGET && Date.now() - t0 < 200_000; call++) {
+    const routes = route ? [route] : OWN_ROUTES;
+    let got = false;
+    for (const rt of routes) {
+      try {
+        const r = await runToEnd(
+          await startRun({
+            provider: "anyapi",
+            endpoint: "/facebook.profile_posts",
+            input: { body: { url: fbUrl(page.url), route: rt, ...(cursor ? { cursor } : {}) } },
+            maxCost: 0.0025,
+            tag: `content-finder-${page.id}`,
+            idempotencyKey: `${jobId}-own-${call}-${rt}`,
+          }),
+        );
+        ref.costUsd += r.cost?.value ?? 0;
+        const err = runError(r);
+        if (err) {
+          lastError = err;
+          continue;
+        }
+        route = rt;
+        got = true;
+        const fresh = normalize(ref, r.output).filter((i) => !seen.has(i.id));
+        fresh.forEach((i) => seen.add(i.id));
+        ref.items.push(...fresh);
+        cursor = ((r.output as { data?: { nextCursor?: string } })?.data?.nextCursor) || undefined;
+        if (!fresh.length) cursor = undefined; // pages can repeat: stop when nothing new comes back
+        break;
+      } catch (e) {
+        lastError = e instanceof Error ? e.message : String(e);
+      }
+    }
+    if (!got || !cursor) break;
+  }
+  if (!ref.items.length) ref.error = lastError || "no posts returned";
+  ref.items = ref.items.slice(0, OWN_TARGET);
+  return ref;
+}
+
+/** Step 1: fetch the page's own latest 50 posts (about 1 minute); the analysis runs right after. */
 export async function startAnalysis(pageId: string): Promise<string> {
   const { page: p0 } = await loadPage(pageId);
   if (p0 && !p0.url.trim()) return "Add your Facebook page link first";
-  const spec = p0 ? planOwn(p0) : null;
-  const pre = await preflight(pageId, (spec?.estUsd ?? 0) + AI_EST_ANALYSIS);
+  const pre = await preflight(pageId, OWN_TARGET * OWN_CALL_USD + AI_EST_ANALYSIS);
   if ("error" in pre) return pre.error!;
-  await launch(pageId, "analyze", [spec!], pre.state, pre.page.name);
-  return "Fetching your latest 50 posts…";
+  const { page, state } = pre;
+  const jobId = `${pageId}-analyze-${Date.now().toString(36)}`;
+  state.job = { id: jobId, kind: "analyze", startedAt: new Date().toISOString(), status: "collecting", runs: [] };
+  await saveState(pageId, state);
+  const ref = await fetchOwnPosts(page, jobId);
+  await addSpend([{ kind: "monid", usd: ref.costUsd, note: `${page.name}: own posts (${ref.items.length})` }]);
+  state.job.runs = [ref];
+  await saveState(pageId, state);
+  return ref.items.length ? `Got ${ref.items.length} posts, analyzing…` : `No posts came back: ${ref.error}`;
 }
 
 /** What a search round would run (shown to the user before anything is spent). */
@@ -135,6 +207,9 @@ export async function collectJob(pageId: string): Promise<string> {
   const job = state.job;
   if (!job || job.status === "done" || job.status === "failed") return "nothing to collect";
   if (job.status === "writing" && Date.now() - Date.parse(job.startedAt) < (15 + MAX_WAIT_MIN) * 6e4) return "still working…";
+
+  if (job.kind === "analyze" && !job.runs.length && Date.now() - Date.parse(job.startedAt) < 5 * 6e4)
+    return "still fetching your posts…";
 
   const pending = job.runs.filter((r) => !r.done && r.runId);
   const newlyDone: RunRef[] = [];
@@ -294,11 +369,15 @@ export async function tick(): Promise<Record<string, string>> {
   const cfg = await getConfig();
   const out: Record<string, string> = {};
   const today = new Date().toISOString().slice(0, 10);
+  let analyzed = false; // fetching posts takes ~1-3 min: one page per schedule run
   for (const p of cfg.pages) {
     const st = await getState(p.id);
     if (busy(st)) out[p.name] = await collectJob(p.id);
     else if (!st.analysis) out[p.name] = "waiting for the first analysis (start it in the app)";
-    else if (Date.now() - Date.parse(st.analysis.at) > REANALYZE_DAYS * 864e5) out[p.name] = await startAnalysis(p.id);
+    else if (Date.now() - Date.parse(st.analysis.at) > REANALYZE_DAYS * 864e5) {
+      out[p.name] = analyzed ? "re-analysis next run" : await startAnalysis(p.id);
+      analyzed = true;
+    }
     else if (st.reviewReadyAt && !p.autoWrite) out[p.name] = "found posts are waiting for review";
     else if (st.lastJob?.kind !== "analyze" && st.lastJob?.finishedAt.startsWith(today)) out[p.name] = "already ran today";
     else out[p.name] = await startSearch(p.id);

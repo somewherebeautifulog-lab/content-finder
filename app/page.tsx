@@ -162,7 +162,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
                 disabled={running || !page.url}
                 label={a ? "Analyze again" : "Analyze my page"}
                 confirm="Fetch your latest 50 posts and analyze them with AI? (about $0.50)"
-                busyText="Starting…"
+                busyText="Fetching your latest 50 posts… this takes 1-3 minutes, keep this page open."
                 className={a ? "" : "primary"}
               />
               <p className="muted" style={{ marginBottom: 0 }}>

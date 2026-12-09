@@ -64,9 +64,6 @@ const pinSearch = (source: SourceKey, q: string): RunSpec => ({
   maxCost: 0.005,
 });
 
-/** Your own page: the latest 50 public posts (the most one call returns). */
-export const planOwn = (page: PageConfig): RunSpec => fbPosts("own", page.url, 50);
-
 /** Every search this page could run, grouped by source, best sources first. */
 export function allSearches(page: PageConfig, state: PageState): RunSpec[][] {
   const s = page.sources;
