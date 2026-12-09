@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { collectJob, fetchOwnOnly, findPages, startViral, previewSearch, startAnalysis, startSearch, writeFromSelected } from "@/lib/pipeline";
 import { addSpend } from "@/lib/store";
-import { addWatch, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
+import { STARTER_PAGES, addWatch, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
 
 export const maxDuration = 300;
 
-type Body = { pageId: string; url?: string; action: "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string };
+type Body = { pageId: string; url?: string; action: "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string };
 
 /** Every step the app can start by hand. */
 export async function POST(request: Request) {
@@ -22,6 +22,15 @@ export async function POST(request: Request) {
     case "radarAdd":
       await addWatch(b.pageId, b.url ?? "");
       return NextResponse.json({ message: "added" });
+    case "radarStarter":
+      await addWatch(b.pageId, STARTER_PAGES.join(" "));
+      return NextResponse.json({ message: "Added the US nostalgia pages. Press “Read pages now”." });
+    case "radarClearAuto":
+      await clearAuto(b.pageId);
+      return NextResponse.json({ message: "Removed the automatically added pages" });
+    case "radarDismiss":
+      await dismissSuggestions(b.pageId);
+      return NextResponse.json({ message: "" });
     case "radarRemove":
       await removeWatch(b.pageId, b.url ?? "");
       return NextResponse.json({ message: "removed" });

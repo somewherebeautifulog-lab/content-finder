@@ -63,8 +63,17 @@ interface RadarJob {
   found?: number;
 }
 
+export interface Suggestion {
+  url: string;
+  name: string;
+  inter: number;
+  text: string;
+}
+
 export interface Radar {
   watch: WatchPage[];
+  /** Pages "Find pages like mine" found; they join the radar only when you add them. */
+  suggested?: Suggestion[];
   posts: RadarPost[];
   job?: RadarJob;
   lastScanAt?: string;
@@ -82,7 +91,8 @@ const MAX_WATCH = 40;
 const BASELINE = 30; // posts used for a page's usual
 const KEEP_DAYS = 7;
 const FRESH_DAYS = 3; // keep paging while posts are newer than this
-const MIN_AUTHOR_INTER = 300; // a search hit this big makes its page worth watching
+const MIN_AUTHOR_INTER = 1000; // a search hit this big makes its page worth suggesting
+const FIND_LOCATION = "United States";
 
 const day = 864e5;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -152,7 +162,19 @@ function pagePosts(out: unknown, pageUrl: string): { posts: RadarPost[]; cursor?
   return { posts, cursor: (o.cursor as string) || undefined };
 }
 
-function searchAuthors(out: unknown): { url: string; name: string; inter: number }[] {
+const EN = new Set("the and you your to of a in is it that for my me we our this with be are was have not but when what all they so love god life who just one do can will".split(" "));
+/** True when a post reads as English (most search junk is in other languages or scripts). */
+function english(text: string): boolean {
+  const t = text.slice(0, 400);
+  const letters = t.replace(/[^\p{L}]/gu, "");
+  if (letters.length < 15) return false;
+  const latin = letters.replace(/[^A-Za-z]/g, "").length / letters.length;
+  const words = t.toLowerCase().split(/[^a-z']+/).filter(Boolean);
+  const common = words.filter((w) => EN.has(w)).length / Math.max(1, words.length);
+  return latin > 0.9 && common > 0.15;
+}
+
+function searchAuthors(out: unknown): Suggestion[] {
   const items = (((out ?? {}) as Obj).data as Obj | undefined)?.items;
   if (!Array.isArray(items)) return [];
   return (items as Obj[])
@@ -160,8 +182,9 @@ function searchAuthors(out: unknown): { url: string; name: string; inter: number
       url: String(i.authorUrl ?? ""),
       name: String(i.authorName ?? ""),
       inter: n(i.reactionCount) + n(i.commentCount) + n(i.shareCount),
+      text: String(i.text ?? "").slice(0, 200),
     }))
-    .filter((a) => /facebook\.com\//.test(a.url) && !/\/groups\//.test(a.url));
+    .filter((a) => /facebook\.com\//.test(a.url) && !/\/groups\/|profile\.php/.test(a.url) && english(a.text));
 }
 
 // ---------- starting runs ----------
@@ -204,13 +227,46 @@ const running = (r: Radar) => !!r.job && Date.now() - Date.parse(r.job.startedAt
 
 // ---------- public actions ----------
 
-export async function addWatch(pageId: string, url: string) {
+/** Adds one or many pages (links or page names, separated by spaces, commas or new lines). */
+export async function addWatch(pageId: string, urls: string) {
   const r = await getRadar(pageId);
-  const u = fbUrl(url.trim());
-  if (!u || r.watch.some((w) => norm(w.url) === norm(u))) return r;
-  r.watch.push({ url: u, addedBy: "you", seen: [] });
+  const list = urls.split(/[\s,]+/).map((x) => x.trim()).filter((x) => x && /[a-z0-9]/i.test(x));
+  for (const x of list) {
+    const u = fbUrl(x);
+    if (r.watch.length >= MAX_WATCH || r.watch.some((w) => norm(w.url) === norm(u))) continue;
+    const sug = r.suggested?.find((g) => norm(g.url) === norm(u));
+    r.watch.push({ url: u, name: sug?.name, addedBy: "you", seen: [] });
+  }
+  r.suggested = (r.suggested ?? []).filter((g) => !r.watch.some((w) => norm(w.url) === norm(g.url)));
   await saveRadar(pageId, r);
   return r;
+}
+
+/** US English Gen X / boomer nostalgia pages ("remember when") checked by hand: active, real shares. */
+export const STARTER_PAGES = [
+  "DoYouRememberWhen1",
+  "people/Baby-Boomers-Remember-When/61592179212581",
+  "people/Boomers-Zone/61550680701293",
+  "people/Boomer-Memories/100088889031857",
+  "people/Boomer-Memories-/61594727323084",
+  "people/Remembering-the-80s-Nostalgia-overload/61594555757639",
+];
+
+/** Removes every page the old automatic search added. */
+export async function clearAuto(pageId: string) {
+  const r = await getRadar(pageId);
+  const gone = new Set(r.watch.filter((w) => w.addedBy === "auto").map((w) => w.url));
+  r.watch = r.watch.filter((w) => !gone.has(w.url));
+  r.posts = r.posts.filter((p) => !gone.has(p.pageUrl));
+  r.message = `Removed ${gone.size} pages`;
+  await saveRadar(pageId, r);
+  return r;
+}
+
+export async function dismissSuggestions(pageId: string) {
+  const r = await getRadar(pageId);
+  r.suggested = [];
+  await saveRadar(pageId, r);
 }
 
 export async function removeWatch(pageId: string, url: string) {
@@ -250,7 +306,8 @@ export async function startFind(pageId: string): Promise<string> {
   if (!queries.length) return "Fetch your posts first (My page): the radar looks for pages like your best posts";
   const est = queries.length * SEARCH_CALL_USD;
   if (est > (await budgetLeft())) return `Monthly cap reached: this needs about $${est.toFixed(2)}.`;
-  const job: RadarJob = { kind: "find", id: `${pageId}-find-${Date.now().toString(36)}`, startedAt: new Date().toISOString(), runs: [], costUsd: 0, thenScan: true };
+  const job: RadarJob = { kind: "find", id: `${pageId}-find-${Date.now().toString(36)}`, startedAt: new Date().toISOString(), runs: [], costUsd: 0 };
+  r.suggested = [];
   const end = new Date();
   const from = new Date(Date.now() - 14 * day);
   const d = (x: Date) => x.toISOString().slice(0, 10);
@@ -261,7 +318,7 @@ export async function startFind(pageId: string): Promise<string> {
         startRun({
           provider: "anyapi",
           endpoint: "/facebook.search_posts",
-          input: { body: { query: run.query, route: "dolphin", limit: 20, startDate: d(from), endDate: d(end), max_cost_usd: 0.02 } },
+          input: { body: { query: run.query, route: "dolphin", limit: 20, startDate: d(from), endDate: d(end), location: FIND_LOCATION, max_cost_usd: 0.02 } },
           maxCost: 0.021,
           tag: `content-finder-${pageId}`,
           idempotencyKey: `${job.id}-${i}`,
@@ -323,17 +380,19 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
       run.error = runError(res);
       if (run.error) continue;
       if (job.kind === "find") {
-        // Pages behind posts like yours that did well join the watch list (best first).
-        const hits = searchAuthors(res.output)
-          .filter((a) => a.inter >= MIN_AUTHOR_INTER && (!ownUrl || norm(a.url) !== norm(ownUrl)))
-          .sort((a, b) => b.inter - a.inter);
-        for (const a of hits) {
-          if (r.watch.length >= MAX_WATCH || byUrl.has(norm(a.url))) continue;
-          const w: WatchPage = { url: a.url, name: a.name, addedBy: "auto", seen: [] };
-          r.watch.push(w);
-          byUrl.set(norm(a.url), w);
-          added++;
+        // Pages behind English posts like yours that did really well are suggested (you add them).
+        const sug = r.suggested ?? [];
+        for (const a of searchAuthors(res.output)) {
+          if (a.inter < MIN_AUTHOR_INTER || byUrl.has(norm(a.url)) || (ownUrl && norm(a.url) === norm(ownUrl))) continue;
+          const old = sug.find((g) => norm(g.url) === norm(a.url));
+          if (old) {
+            if (a.inter > old.inter) Object.assign(old, a);
+          } else {
+            sug.push(a);
+            added++;
+          }
         }
+        r.suggested = sug.sort((a, b) => b.inter - a.inter).slice(0, 30);
         continue;
       }
       const w = byUrl.get(norm(run.pageUrl));
@@ -397,7 +456,7 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
     r.message = `Read ${r.watch.length} pages: ${r.posts.filter((p) => p.times >= 2).length} posts at 2× their page's usual or more${failed ? ` (${failed} reads failed)` : ""} · $${job.costUsd.toFixed(3)}`;
   } else {
     r.lastFindAt = new Date().toISOString();
-    r.message = `Added ${job.found ?? 0} pages that posted content like yours${failed ? ` (${failed} searches failed)` : ""}`;
+    r.message = `Found ${r.suggested?.length ?? 0} US pages with posts like yours: check them below and add the ones that fit${failed ? ` (${failed} searches failed)` : ""}`;
   }
   const thenScan = job.kind === "find" && job.thenScan && r.watch.length;
   r.job = undefined;

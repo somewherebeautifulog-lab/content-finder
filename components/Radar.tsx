@@ -75,8 +75,13 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
           shares of its last 30 posts). 2× = twice what that page normally gets. It reads every page once a day by itself.
         </p>
         <div className="btns">
-          <button className={radar.watch.length ? "" : "primary"} disabled={busy || working} onClick={() => act("radarFind")}>
-            Find pages like mine
+          {!radar.watch.some((w) => w.addedBy === "you") && (
+            <button className="primary" disabled={busy || working} onClick={() => act("radarStarter")}>
+              Add US nostalgia starter pages
+            </button>
+          )}
+          <button disabled={busy || working} onClick={() => act("radarFind")}>
+            Find more pages (~$0.13)
           </button>
           <button className={radar.watch.length ? "primary" : ""} disabled={busy || working || !radar.watch.length} onClick={() => act("radarScan")}>
             Read pages now
@@ -90,6 +95,45 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
         )}
         {radar.lastScanAt && !working && <p className="muted" style={{ marginBottom: 0 }}>Last read {new Date(radar.lastScanAt).toLocaleString()}</p>}
       </div>
+
+      {!!radar.watch.some((w) => w.addedBy === "auto") && (
+        <div className="card">
+          <b>{radar.watch.filter((w) => w.addedBy === "auto").length} pages were added automatically</b> by the old search, many of them foreign
+          and off-topic.{" "}
+          <button className="primary small" disabled={busy || working} onClick={() => act("radarClearAuto")}>
+            Remove them all
+          </button>
+        </div>
+      )}
+
+      {!!radar.suggested?.length && (
+        <div className="card">
+          <h3 className="title">Suggested pages ({radar.suggested.length})</h3>
+          <p className="muted" style={{ marginTop: 0 }}>
+            US pages whose English posts like yours got 1,000+ interactions. Nothing is added until you tap Add.
+          </p>
+          <table>
+            <tbody>
+              {radar.suggested.map((g) => (
+                <tr key={g.url}>
+                  <td>
+                    <a href={g.url} target="_blank" rel="noreferrer">{g.name || short(g.url)}</a>
+                    <div className="muted">{fmt(g.inter)} interactions · “{g.text.slice(0, 90)}”</div>
+                  </td>
+                  <td style={{ width: 60 }}>
+                    <button className="small" disabled={busy} onClick={() => act("radarAdd", { url: g.url })}>
+                      Add
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button className="small" disabled={busy} onClick={() => act("radarDismiss")}>
+            Hide suggestions
+          </button>
+        </div>
+      )}
 
       <div className="card">
         <div className="chips" style={{ marginBottom: 6 }}>
@@ -149,9 +193,9 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
         <summary>
           <b>Pages on your radar ({radar.watch.length})</b>
         </summary>
-        <p className="muted">Found from your own best posts. Remove any that don&apos;t fit, or add a page you know.</p>
+        <p className="muted">Remove any that don&apos;t fit. Add pages you know: paste one or many links (one per line).</p>
         <div className="row" style={{ gap: 6, marginBottom: 8 }}>
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="facebook.com/somepage" style={{ flex: 1 }} />
+          <textarea value={url} onChange={(e) => setUrl(e.target.value)} placeholder="facebook.com/somepage" rows={2} style={{ flex: 1 }} />
           <button
             className="small"
             disabled={!url.trim() || busy}
