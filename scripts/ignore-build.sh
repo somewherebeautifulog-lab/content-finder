@@ -8,6 +8,11 @@ if [ "$VERCEL_ENV" != "production" ]; then
   echo "Skip: not a production build ($VERCEL_ENV)"; exit 0
 fi
 
+# A manual "Redeploy" of the same commit (e.g. after changing an environment variable) is intentional.
+if [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && [ "$VERCEL_GIT_PREVIOUS_SHA" = "$VERCEL_GIT_COMMIT_SHA" ]; then
+  echo "Build: redeploy of the same commit"; exit 1
+fi
+
 BASE="${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}"
 if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
   echo "Build: no previous commit to compare with"; exit 1
