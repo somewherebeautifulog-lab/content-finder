@@ -99,7 +99,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   const usedToday = ideas.filter((i) => i.status === "used" && i.decidedAt && Date.parse(i.decidedAt) >= +todayStart).length;
   const href = (v: View) => `/?page=${page.id}&view=${v}`;
   const jobLabel =
-    state.job?.kind === "viral"
+    state.job?.kind === "own"
+      ? `Reading your page: ${state.ownPosts.length && state.ownFetchedAt && Date.parse(state.ownFetchedAt) >= Date.parse(state.job.startedAt) ? state.ownPosts.length : 0} posts so far (Monid is slow today: up to a few minutes per post)`
+      : state.job?.kind === "viral"
       ? `Searching Facebook (last 7 days): ${state.job.runs.filter((r) => r.done).length} of ${state.job.runs.length} searches done. Each takes 1-5 minutes.`
       : state.job?.kind === "analyze"
       ? state.job.status === "writing"
@@ -165,7 +167,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
                 disabled={running || !page.url}
                 label={state.ownPosts.length ? "Fetch my posts again (no AI)" : "Fetch my posts (no AI)"}
                 confirm="Fetch your latest 50 posts? No AI, about $0.06."
-                busyText="Fetching your latest 50 posts… this takes 1-3 minutes, keep this page open."
+                busyText="Starting…"
                 className={state.ownPosts.length ? "" : "primary"}
               />
               <ActionButton

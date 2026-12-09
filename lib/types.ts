@@ -135,8 +135,12 @@ export interface RunRef {
 
 export interface Job {
   id: string;
-  kind: "analyze" | "search" | "viral";
+  kind: "analyze" | "search" | "viral" | "own";
   startedAt: string;
+  /** "own" jobs: where reading the page got to (one Monid call at a time). */
+  cursor?: string;
+  route?: string;
+  calls?: number;
   status: "collecting" | "writing" | "done" | "failed";
   runs: RunRef[];
   message?: string;

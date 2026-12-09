@@ -164,22 +164,104 @@ function keepOwn(state: PageState, items: Item[]) {
   state.ownFetchedAt = new Date().toISOString();
 }
 
-/** Fetches the page's latest posts and saves them, with no AI step (about 1-3 minutes). */
+/**
+ * Fetches the page's latest posts with no AI step, in the background: one Monid call at a
+ * time (each returns 1-3 posts), saving the posts as they arrive so they show right away.
+ * Each "collect" moves it on; it waits as long as Monid needs for each call.
+ */
 export async function fetchOwnOnly(pageId: string): Promise<string> {
   const { page: p0 } = await loadPage(pageId);
   if (p0 && !p0.url.trim()) return "Add your Facebook page link first";
   const pre = await preflight(pageId, OWN_TARGET * OWN_CALL_USD);
   if ("error" in pre) return pre.error!;
   const { page, state } = pre;
-  const jobId = `${pageId}-own-${Date.now().toString(36)}`;
-  const ref = await fetchOwnPosts(page, jobId);
-  await addSpend([{ kind: "monid", usd: ref.costUsd, note: `${page.name}: own posts (${ref.items.length})` }]);
-  const fresh = await getState(pageId);
-  if (ref.items.length) keepOwn(fresh, ref.items);
-  const msg = ref.items.length ? `Got ${ref.items.length} of your posts` : `No posts came back: ${ref.error}`;
-  finish(fresh, "own", ref.items.length ? "done" : "failed", msg, ref.costUsd, jobId);
-  await saveState(pageId, fresh);
-  return msg;
+  state.job = { id: `${pageId}-own-${Date.now().toString(36)}`, kind: "own", startedAt: new Date().toISOString(), status: "collecting", runs: [], calls: 0 };
+  await startOwnCall(page, state.job);
+  await saveState(pageId, state);
+  return await stepOwn(page, pageId, 40_000);
+}
+
+async function startOwnCall(page: PageConfig, job: Job) {
+  const n = job.calls ?? 0;
+  const tried = job.runs.filter((r) => r.error && !r.error.includes("rate")).length;
+  const rt = job.route ?? OWN_ROUTES[Math.min(tried, OWN_ROUTES.length - 1)];
+  const ref: RunRef = { source: "own", query: rt, platform: "facebook", done: false, costUsd: 0, items: [] };
+  try {
+    const r = await startRun({
+      provider: "anyapi",
+      endpoint: "/facebook.profile_posts",
+      input: { body: { url: fbUrl(page.url), route: rt, ...(job.cursor ? { cursor: job.cursor } : {}) } },
+      maxCost: 0.0025,
+      tag: `content-finder-${page.id}`,
+      idempotencyKey: `${job.id}-${n}`,
+    });
+    ref.runId = r.runId;
+  } catch (e) {
+    ref.done = true;
+    ref.error = e instanceof Error ? e.message : String(e);
+  }
+  job.calls = n + 1;
+  job.runs.push(ref);
+}
+
+/** Moves an "own" job on for up to `budgetMs`: reads finished calls, saves posts, starts the next call. */
+async function stepOwn(page: PageConfig, pageId: string, budgetMs: number): Promise<string> {
+  const t0 = Date.now();
+  const state = await getState(pageId);
+  const job = state.job;
+  if (!job || job.kind !== "own" || job.status !== "collecting") return "nothing to collect";
+  let note = "";
+  while (Date.now() - t0 < budgetMs) {
+    const cur = job.runs[job.runs.length - 1];
+    if (cur && !cur.done && cur.runId) {
+      const r = await getRun(cur.runId);
+      if (!isTerminal(r)) {
+        if (Date.now() - Date.parse(job.startedAt) > 180 * 6e4) {
+          cur.done = true;
+          cur.error = "Monid did not answer in time";
+        } else {
+          await sleep(4000);
+          continue;
+        }
+      } else {
+        cur.done = true;
+        cur.costUsd = r.cost?.value ?? 0;
+        cur.error = runError(r);
+        await addSpend([{ kind: "monid", usd: cur.costUsd, note: `${page.name}: own posts` }]);
+        if (!cur.error) {
+          job.route = cur.query;
+          const have = new Set(job.runs.flatMap((x) => x.items.map((i) => i.id)));
+          cur.items = normalize(cur, r.output).filter((i) => !have.has(i.id));
+          job.cursor = cur.items.length ? ((r.output as { data?: { nextCursor?: string } })?.data?.nextCursor) || undefined : undefined;
+          const all = job.runs.flatMap((x) => x.items);
+          if (all.length) keepOwn(state, all);
+        }
+      }
+    }
+    const all = job.runs.flatMap((x) => x.items);
+    const last = job.runs[job.runs.length - 1];
+    const fails = job.runs.filter((x) => x.error).length;
+    const finished = all.length >= OWN_TARGET || (last?.done && !last.error && !job.cursor) || fails >= 6 || (job.calls ?? 0) >= 80;
+    if (finished) {
+      const cost = job.runs.reduce((s2, x) => s2 + x.costUsd, 0);
+      job.status = all.length ? "done" : "failed";
+      job.finishedAt = new Date().toISOString();
+      job.message = all.length ? `Got ${all.length} of your posts` : `No posts came back: ${job.runs.find((x) => x.error)?.error ?? "empty"}`;
+      finish(state, "own", job.status, job.message, cost, job.id);
+      job.runs = job.runs.map((x) => ({ ...x, items: [] }));
+      state.job = job;
+      await saveState(pageId, state);
+      return job.message;
+    }
+    if (last?.done) {
+      if (last.error?.includes("rate")) await sleep(2000);
+      await startOwnCall(page, job);
+    }
+    note = `${all.length} posts so far`;
+    await saveState(pageId, state);
+  }
+  await saveState(pageId, state);
+  return `Still reading your page: ${note || "waiting for Monid"}`;
 }
 
 const VIRAL_TARGET = 100;
@@ -311,6 +393,7 @@ export async function collectJob(pageId: string): Promise<string> {
   const state = await getState(pageId);
   const job = state.job;
   if (!job || job.status === "done" || job.status === "failed") return "nothing to collect";
+  if (job.kind === "own") return stepOwn(page, pageId, 45_000);
   if (job.status === "writing" && Date.now() - Date.parse(job.startedAt) < (15 + MAX_WAIT_MIN) * 6e4) return "still working…";
 
   if (job.kind === "analyze" && !job.runs.length && Date.now() - Date.parse(job.startedAt) < 5 * 6e4)
