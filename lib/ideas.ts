@@ -1,6 +1,6 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import type { Idea, Item, OwnPostStat, PageConfig, Reasoning } from "./types";
+import type { Idea, Item, OwnPostStat, PageAnalysis, PageConfig, Reasoning } from "./types";
 
 const ideaSchema = z.object({
   ideas: z.array(
@@ -23,7 +23,7 @@ export interface WriteResult {
   costUsd: number;
 }
 
-function costOf(result: { usage?: { inputTokens?: number; outputTokens?: number }; providerMetadata?: unknown }): number {
+export function costOf(result: { usage?: { inputTokens?: number; outputTokens?: number }; providerMetadata?: unknown }): number {
   const gw = (result.providerMetadata as { gateway?: { cost?: string | number } } | undefined)?.gateway;
   if (gw?.cost !== undefined && !isNaN(Number(gw.cost))) return Number(gw.cost);
   const inRate = Number(process.env.AI_INPUT_USD_PER_M || 4);
@@ -40,6 +40,7 @@ export async function writeIdeas(args: {
   candidates: Item[];
   own: OwnPostStat[];
   avoid: string[];
+  analysis?: PageAnalysis;
 }): Promise<WriteResult> {
   const { page, candidates, own } = args;
   const viral = own.filter((p) => p.viral).slice(0, 8);
@@ -51,6 +52,13 @@ export async function writeIdeas(args: {
 
   const prompt = `You write content ideas for the Facebook page "${page.name}". The page posts about ${page.postsPerDay} single images a day.
 ${page.voiceNotes ? `About the page and its voice: ${page.voiceNotes}\n` : ""}
+${args.analysis ? `What the analysis of the page's own posts found:
+${args.analysis.summary}
+Goes viral: ${args.analysis.whatGoesViral.join("; ")}
+Works: ${args.analysis.whatWorks.join("; ")}
+Avoid (flops): ${args.analysis.whatFlops.join("; ")}
+Best content types by shares: ${args.analysis.byType.slice(0, 4).map((g) => `${g.name} (${g.lift}×)`).join(", ")}
+` : ""}
 The page's own best posts, ranked by share ratio (shares ÷ (likes + comments)). Match this voice and these topics:
 ${styleSamples.map((p) => `- (${p.shares} shares, ratio ${p.shareRatio}) ${p.text.slice(0, 240)}`).join("\n") || "- (no own posts analyzed yet)"}
 

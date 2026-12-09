@@ -69,3 +69,27 @@ td, th { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: lef
 .badge { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #dcfce7; color: var(--good); font-weight: 700; }
 .err { color: var(--bad); }
 .thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: var(--line); }
+.line { padding: 8px 0; border-bottom: 1px solid var(--line); gap: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips .chip { display: inline-flex; align-items: center; gap: 4px; }
+button.chip { flex: 0 0 auto; font-weight: 500; }
+.chip.add { border-style: dashed; color: var(--brand); }
+.x { flex: 0 0 auto; background: none; padding: 0 2px; font-size: 16px; line-height: 1; color: var(--muted); }
+.off { opacity: .4; }
+.noimg { width: 150px; height: 110px; border-radius: 8px; background: #f3f4f6; padding: 8px; font-size: 12px; overflow: hidden; color: var(--text); }
+.sticky { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; border-top: 1px solid var(--line); }
+.running { border-color: #bfdbfe; background: #eff6ff; }
+.spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--brand); border-right-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -1px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 4px 0 12px; }
+.step { text-align: center; padding: 8px 4px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); color: var(--text); font-size: 13px; line-height: 1.2; }
+.step b { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
+.step.on { background: var(--text); color: #fff; border-color: var(--text); }
+.step.on b { color: #cbd5e1; }
+.step.done b { color: var(--good); }
+.list { margin: 4px 0 0; padding-left: 18px; }
+.list li { margin: 4px 0; }
+.lift { font-weight: 700; }
+.lift.up { color: var(--good); }
+.lift.down { color: var(--bad); }
+a.btn { display: block; }

@@ -1,5 +1,5 @@
 import { get, put } from "@vercel/blob";
-import type { AppConfig, Idea, MonthSpend, PageConfig, PageState, SpendEntry } from "./types";
+import type { AppConfig, Candidate, Idea, MonthSpend, PageConfig, PageState, SpendEntry } from "./types";
 
 /**
  * All app data lives in a private Vercel Blob store as small JSON files.
@@ -45,6 +45,8 @@ export function newPage(name = "My page"): PageConfig {
     url: "",
     postsPerDay: 10,
     ideasPerDay: 50,
+    searchSize: 150,
+    autoWrite: false,
     competitors: [],
     keywords: [],
     voiceNotes: "",
@@ -71,6 +73,9 @@ export const saveConfig = (cfg: AppConfig) => writeJson("config.json", cfg);
 const EMPTY_STATE: PageState = { ownPosts: [], learnedQueries: [], seenKeys: [] };
 export const getState = (pageId: string) => readJson<PageState>(`pages/${pageId}/state.json`, { ...EMPTY_STATE });
 export const saveState = (pageId: string, s: PageState) => writeJson(`pages/${pageId}/state.json`, s);
+
+export const getCandidates = (pageId: string) => readJson<Candidate[]>(`pages/${pageId}/candidates.json`, []);
+export const saveCandidates = (pageId: string, c: Candidate[]) => writeJson(`pages/${pageId}/candidates.json`, c);
 
 export const getIdeas = (pageId: string) => readJson<Idea[]>(`pages/${pageId}/ideas.json`, []);
 export const saveIdeas = (pageId: string, ideas: Idea[]) => writeJson(`pages/${pageId}/ideas.json`, ideas);

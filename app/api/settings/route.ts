@@ -29,6 +29,8 @@ export async function POST(request: Request) {
         url: String(p.url ?? base.url).trim(),
         postsPerDay: clampInt(p.postsPerDay, 1, 100, base.postsPerDay),
         ideasPerDay: clampInt(p.ideasPerDay, 5, 150, base.ideasPerDay),
+        searchSize: clampInt(p.searchSize, 30, 500, base.searchSize),
+        autoWrite: p.autoWrite === undefined ? base.autoWrite : !!p.autoWrite,
         competitors: lines(p.competitors ?? base.competitors).slice(0, 30),
         keywords: lines(p.keywords ?? base.keywords).slice(0, 30),
         voiceNotes: String(p.voiceNotes ?? base.voiceNotes).slice(0, 1500),

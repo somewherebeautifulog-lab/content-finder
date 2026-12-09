@@ -1,10 +1,11 @@
-import { addSpend, getConfig, getIdeas, getSpend, getState, saveIdeas, saveState } from "./store";
+import { addSpend, getCandidates, getConfig, getIdeas, getSpend, getState, saveCandidates, saveIdeas, saveState } from "./store";
 import { getRun, isTerminal, runError, startRun } from "./monid";
-import { normalize, planRuns } from "./sources";
+import { normalize, planOwn, planSearch, type RunSpec } from "./sources";
 import { analyzeOwn, rankItems } from "./score";
 import { DupChecker } from "./dedupe";
 import { writeIdeas } from "./ideas";
-import type { Idea, Item, Job, PageConfig, RunRef } from "./types";
+import { analyzePage } from "./analysis";
+import type { Candidate, Idea, Item, Job, LastJob, PageConfig, PageState, RunRef } from "./types";
 
 // Opus 5.5 with high reasoning: ~15 ideas per call keeps each call well under the 300 s function limit.
 const AI_EST_PER_BATCH = 0.3;
@@ -30,35 +31,23 @@ async function remainingBudget(): Promise<{ cap: number; spent: number; left: nu
   return { cap: cfg.monthlyCapUsd, spent: spend.totalUsd, left: cfg.monthlyCapUsd - spend.totalUsd };
 }
 
-/** Step 1: start every Monid search for a page. Cheap and quick; results are collected later. */
-export async function startJob(pageId: string, force = false): Promise<string> {
+const AI_EST_ANALYSIS = 0.5;
+const REANALYZE_DAYS = 7;
+const busy = (st: PageState) => !!st.job && (st.job.status === "collecting" || st.job.status === "writing");
+
+async function loadPage(pageId: string) {
   const cfg = await getConfig();
   const page = cfg.pages.find((p) => p.id === pageId);
-  if (!page) return "unknown page";
-  if (!process.env.MONID_API_KEY) return "MONID_API_KEY is missing: add it in Vercel → Project → Settings → Environment Variables";
-  const state = await getState(pageId);
+  return { cfg, page };
+}
 
-  if (state.job && state.job.status !== "done" && state.job.status !== "failed") {
-    const ageMin = (Date.now() - Date.parse(state.job.startedAt)) / 6e4;
-    if (ageMin < 120 && !force) return "a run is already in progress";
-  }
-  const today = new Date().toISOString().slice(0, 10);
-  if (!force && state.lastJob?.finishedAt?.startsWith(today) && state.lastJob.status === "done")
-    return "already ran today";
+function finish(state: PageState, kind: LastJob["kind"], status: string, message: string, costUsd = 0, id = "x") {
+  state.lastJob = { id, kind, finishedAt: new Date().toISOString(), status, message, costUsd };
+}
 
-  const specs = planRuns(page, state);
-  if (!specs.length) return "nothing to search: add your page URL, competitors or keywords in Settings";
-
-  const est = specs.reduce((s, r) => s + r.estUsd, 0) + Math.ceil(page.ideasPerDay / BATCH) * AI_EST_PER_BATCH;
-  const budget = await remainingBudget();
-  if (est > budget.left) {
-    const msg = `Monthly cap reached: $${budget.spent.toFixed(2)} of $${budget.cap} spent, today's run needs ~$${est.toFixed(2)}`;
-    state.lastJob = { id: "cap", finishedAt: new Date().toISOString(), status: "skipped", message: msg, ideas: 0, costUsd: 0 };
-    await saveState(pageId, state);
-    return msg;
-  }
-
-  const jobId = `${pageId}-${Date.now().toString(36)}`;
+/** Starts Monid runs for a list of searches. */
+async function launch(pageId: string, kind: Job["kind"], specs: RunSpec[], state: PageState, pageName: string) {
+  const jobId = `${pageId}-${kind}-${Date.now().toString(36)}`;
   const runs: RunRef[] = await pool(specs, 6, async (spec, i) => {
     const ref: RunRef = { source: spec.source, query: spec.query, platform: spec.platform, done: false, costUsd: 0, items: [] };
     try {
@@ -83,23 +72,69 @@ export async function startJob(pageId: string, force = false): Promise<string> {
     }
     return ref;
   });
-
-  await addSpend(runs.filter((r) => r.done).map((r) => ({ kind: "monid" as const, usd: r.costUsd, note: `${page.name}: ${r.source} ${r.query}` })));
-  state.job = { id: jobId, startedAt: new Date().toISOString(), status: "collecting", runs };
+  await addSpend(runs.filter((r) => r.done).map((r) => ({ kind: "monid" as const, usd: r.costUsd, note: `${pageName}: ${r.source} ${r.query}` })));
+  state.job = { id: jobId, kind, startedAt: new Date().toISOString(), status: "collecting", runs };
   await saveState(pageId, state);
-  return `started ${runs.length} searches`;
 }
 
-/** Step 2: pick up finished searches; once all are in (or after a timeout) rank and write ideas. */
+async function preflight(pageId: string, est: number) {
+  const { cfg, page } = await loadPage(pageId);
+  if (!page) return { error: "unknown page" } as const;
+  if (!process.env.MONID_API_KEY) return { error: "MONID_API_KEY is missing: add it in Vercel → Project → Settings → Environment Variables" } as const;
+  const state = await getState(pageId);
+  if (busy(state) && Date.now() - Date.parse(state.job!.startedAt) < 120 * 6e4) return { error: "a run is already in progress" } as const;
+  const budget = await remainingBudget();
+  if (est > budget.left)
+    return { error: `Monthly cap reached: $${budget.spent.toFixed(2)} of $${budget.cap} spent, this step needs ~$${est.toFixed(2)}. Raise the cap in Settings.` } as const;
+  return { cfg, page, state } as const;
+}
+
+/** Step 1: fetch the page's own latest 50 posts; the analysis runs once they are collected. */
+export async function startAnalysis(pageId: string): Promise<string> {
+  const { page: p0 } = await loadPage(pageId);
+  if (p0 && !p0.url.trim()) return "Add your Facebook page link first";
+  const spec = p0 ? planOwn(p0) : null;
+  const pre = await preflight(pageId, (spec?.estUsd ?? 0) + AI_EST_ANALYSIS);
+  if ("error" in pre) return pre.error!;
+  await launch(pageId, "analyze", [spec!], pre.state, pre.page.name);
+  return "Fetching your latest 50 posts…";
+}
+
+/** What a search round would run (shown to the user before anything is spent). */
+export async function previewSearch(pageId: string) {
+  const { page } = await loadPage(pageId);
+  if (!page) return { runs: [], posts: 0, usd: 0, target: 0 };
+  const state = await getState(pageId);
+  const all = planSearch(page, state, Infinity);
+  const picked = new Set(planSearch(page, state, page.searchSize).map((r) => r.key));
+  return {
+    target: page.searchSize,
+    runs: all.map((r) => ({ key: r.key, source: r.source, platform: r.platform, query: r.query, expected: r.expected, usd: r.estUsd, on: picked.has(r.key) })),
+  };
+}
+
+/** Step 2: run the searches the user ticked. Found posts wait for review. */
+export async function startSearch(pageId: string, keys?: string[]): Promise<string> {
+  const { page: p0 } = await loadPage(pageId);
+  if (!p0) return "unknown page";
+  const st0 = await getState(pageId);
+  if (!st0.analysis) return "Analyze your page first";
+  const specs = keys?.length ? planSearch(p0, st0, Infinity, keys) : planSearch(p0, st0, p0.searchSize);
+  if (!specs.length) return "Nothing to search: add competitors or keywords";
+  const pre = await preflight(pageId, specs.reduce((s, r) => s + r.estUsd, 0));
+  if ("error" in pre) return pre.error!;
+  await launch(pageId, "search", specs, pre.state, pre.page.name);
+  return `Started ${specs.length} searches (~${specs.reduce((s, r) => s + r.expected, 0)} posts)`;
+}
+
+/** Picks up finished Monid runs; when all are in (or after a timeout) runs the next step. */
 export async function collectJob(pageId: string): Promise<string> {
-  const cfg = await getConfig();
-  const page = cfg.pages.find((p) => p.id === pageId);
+  const { cfg, page } = await loadPage(pageId);
   if (!page) return "unknown page";
   const state = await getState(pageId);
   const job = state.job;
   if (!job || job.status === "done" || job.status === "failed") return "nothing to collect";
-  if (job.status === "writing" && Date.now() - Date.parse(job.startedAt) < 15 * 6e4 + MAX_WAIT_MIN * 6e4)
-    return "ideas are being written";
+  if (job.status === "writing" && Date.now() - Date.parse(job.startedAt) < (15 + MAX_WAIT_MIN) * 6e4) return "still working…";
 
   const pending = job.runs.filter((r) => !r.done && r.runId);
   const newlyDone: RunRef[] = [];
@@ -125,74 +160,90 @@ export async function collectJob(pageId: string): Promise<string> {
     return `waiting for ${stillWaiting} of ${job.runs.length} searches`;
   }
 
+  const monidCost = job.runs.reduce((s, r) => s + r.costUsd, 0);
   job.status = "writing";
   await saveState(pageId, state);
   try {
-    const result = await finishJob(page, state, job);
+    let message: string;
+    let cost = monidCost;
+    if (job.kind === "analyze") {
+      const own = job.runs.flatMap((r) => r.items);
+      if (!own.length) {
+        const err = job.runs.find((r) => r.error)?.error;
+        throw new Error(`No posts came back from your page${err ? `: ${err}` : ". Check the page link is public."}`);
+      }
+      const { analysis, posts } = await analyzePage({ model: cfg.aiModel, reasoning: cfg.aiReasoning, page, posts: analyzeOwn(own) });
+      await addSpend([{ kind: "ai", usd: analysis.costUsd, note: `${page.name}: page analysis` }]);
+      state.analysis = analysis;
+      state.ownPosts = posts;
+      state.ownAnalyzedAt = analysis.at;
+      state.learnedQueries = analysis.searchPhrases;
+      cost += analysis.costUsd;
+      message = `Analyzed ${posts.length} posts (${posts.filter((p) => p.viral).length} viral)`;
+    } else {
+      message = await toReview(page, state, job);
+    }
     job.status = "done";
     job.finishedAt = new Date().toISOString();
-    job.message = result.message;
-    state.lastJob = {
-      id: job.id,
-      finishedAt: job.finishedAt,
-      status: "done",
-      message: result.message,
-      ideas: result.added,
-      costUsd: job.runs.reduce((s, r) => s + r.costUsd, 0) + result.aiCost,
-    };
+    job.message = message;
+    finish(state, job.kind, "done", message, cost, job.id);
   } catch (e) {
     job.status = "failed";
     job.message = e instanceof Error ? e.message : String(e);
-    state.lastJob = { id: job.id, finishedAt: new Date().toISOString(), status: "failed", message: job.message, ideas: 0, costUsd: 0 };
+    finish(state, job.kind, "failed", job.message, monidCost, job.id);
   }
-  // Keep the stored job small: drop raw items once used.
   job.runs = job.runs.map((r) => ({ ...r, items: [] }));
   await saveState(pageId, state);
+
+  if (job.kind === "search" && job.status === "done" && page.autoWrite) return writeFromSelected(pageId);
   return job.message ?? job.status;
 }
 
-async function finishJob(page: PageConfig, state: Awaited<ReturnType<typeof getState>>, job: Job) {
-  const all = job.runs.flatMap((r) => r.items);
-
-  // 1) Own page: share-ratio analysis.
-  const own = all.filter((i) => i.source === "own");
-  if (own.length) {
-    state.ownPosts = analyzeOwn(own);
-    state.ownAnalyzedAt = new Date().toISOString();
-  }
-
-  // 2) Everything else: unique, unseen, ranked by numbers.
+/** Ranks the found posts and saves them for review (nothing is written yet). */
+async function toReview(page: PageConfig, state: PageState, job: Job): Promise<string> {
   const seen = new Set(state.seenKeys);
-  const ownIds = new Set(own.map((o) => o.id));
+  const ownIds = new Set(state.ownPosts.map((o) => o.id));
   const uniq = new Map<string, Item>();
-  for (const i of all) {
-    if (i.source === "own" || ownIds.has(i.id) || seen.has(i.key)) continue;
-    if (!i.text && !i.image) continue;
+  for (const i of job.runs.flatMap((r) => r.items)) {
+    if (ownIds.has(i.id) || seen.has(i.key) || (!i.text && !i.image)) continue;
     if (!uniq.has(i.key)) uniq.set(i.key, i);
   }
-  const ranked = rankItems([...uniq.values()]).slice(0, 160);
-  if (!ranked.length) return { added: 0, aiCost: 0, message: "No new posts found today (all searches empty or already used)" };
+  const ranked = rankItems([...uniq.values()]);
+  const keep = Math.max(30, Math.ceil(ranked.length * 0.6));
+  const cands: Candidate[] = ranked.map((i, n) => ({ ...i, topic: i.query || i.source, selected: n < keep }));
+  await saveCandidates(page.id, cands);
+  state.reviewReadyAt = new Date().toISOString();
+  const errs = job.runs.filter((r) => r.error).length;
+  return `Found ${cands.length} new posts in ${new Set(cands.map((c) => c.topic)).size} topics${errs ? ` (${errs} searches failed)` : ""}. Review them, then write ideas.`;
+}
 
-  // 3) Write ideas in parallel batches, each from a different slice of the ranking.
-  const existing = await getIdeas(page.id);
-  const checker = new DupChecker([
-    ...existing.map((i) => `${i.title} ${i.imageIdea}`),
-    ...state.ownPosts.map((p) => p.text),
-  ]);
-  const avoid = existing.slice(-300).map((i) => i.title);
-  const cfg = await getConfig();
+/** Step 4: write ideas from the posts the user kept ticked. */
+export async function writeFromSelected(pageId: string): Promise<string> {
+  const { cfg, page } = await loadPage(pageId);
+  if (!page) return "unknown page";
+  const state = await getState(pageId);
+  if (busy(state) && state.job!.status === "writing" && Date.now() - Date.parse(state.job!.startedAt) < 10 * 6e4)
+    return "still working…";
+  const cands = await getCandidates(pageId);
+  const chosen = cands.filter((c) => c.selected);
+  if (!chosen.length) return "No posts selected";
+
   const batches = Math.ceil(page.ideasPerDay / BATCH);
   const budget = await remainingBudget();
   const affordable = Math.max(0, Math.min(batches, Math.floor(budget.left / AI_EST_PER_BATCH)));
-  if (!affordable) return { added: 0, aiCost: 0, message: "Monthly cap reached before writing ideas" };
+  if (!affordable) return `Monthly cap reached ($${budget.spent.toFixed(2)} of $${budget.cap}). Raise it in Settings.`;
 
-  const slice = Math.max(30, Math.ceil(ranked.length / affordable));
+  const existing = await getIdeas(page.id);
+  const checker = new DupChecker([...existing.map((i) => `${i.title} ${i.imageIdea}`), ...state.ownPosts.map((p) => p.text)]);
+  const avoid = existing.slice(-300).map((i) => i.title);
+  const ranked = rankItems(chosen);
+  const slice = Math.max(25, Math.ceil(ranked.length / affordable));
   const results = await Promise.all(
     Array.from({ length: affordable }, (_, b) => {
-      const cands = ranked.slice(b * slice, b * slice + slice);
-      const pool = cands.length >= 10 ? cands : ranked.slice(0, slice);
+      const part = ranked.slice(b * slice, b * slice + slice);
+      const use = part.length >= 10 ? part : ranked.slice(0, slice);
       const want = Math.min(BATCH, page.ideasPerDay - b * BATCH);
-      return writeIdeas({ model: cfg.aiModel, reasoning: cfg.aiReasoning, page, count: want + 3, candidates: pool, own: state.ownPosts, avoid }).catch(
+      return writeIdeas({ model: cfg.aiModel, reasoning: cfg.aiReasoning, page, count: want + 3, candidates: use, own: state.ownPosts, avoid, analysis: state.analysis }).catch(
         (e) => ({ ideas: [], searchPhrases: [] as string[], costUsd: 0, error: String(e) }),
       );
     }),
@@ -217,25 +268,40 @@ async function finishJob(page: PageConfig, state: Awaited<ReturnType<typeof getS
   fresh.sort((a, b) => b.score - a.score);
   await saveIdeas(page.id, [...existing, ...fresh].slice(-4000));
 
-  const phrases = results.flatMap((r) => r.searchPhrases).filter(Boolean);
-  if (phrases.length) state.learnedQueries = [...new Set(phrases)].slice(0, 4);
-  state.seenKeys = [...state.seenKeys, ...ranked.slice(0, affordable * slice).map((i) => i.key)].slice(-20000);
-
   const errors = results.filter((r) => "error" in r).length;
-  return {
-    added: fresh.length,
-    aiCost,
-    message: `${fresh.length} new ideas from ${ranked.length} ranked posts (${dups} duplicates dropped${errors ? `, ${errors} batch errors` : ""})`,
-  };
+  if (!fresh.length && errors) {
+    finish(state, "write", "failed", `Writing failed: ${(results.find((r) => "error" in r) as { error: string }).error.slice(0, 200)}`, aiCost);
+    await saveState(pageId, state);
+    return state.lastJob!.message!;
+  }
+  state.seenKeys = [...state.seenKeys, ...cands.map((c) => c.key)].slice(-20000);
+  state.reviewReadyAt = undefined;
+  await saveCandidates(pageId, []);
+  const msg = `${fresh.length} new ideas from ${chosen.length} selected posts (${dups} duplicates dropped${errors ? `, ${errors} batch errors` : ""})`;
+  finish(state, "write", "done", msg, aiCost);
+  await saveState(pageId, state);
+  return msg;
 }
 
-/** Used by the schedule: start every page that hasn't run today, and collect any page that is waiting. */
+/** Facebook pages matching the page's keywords, to add as competitors. */
+export { findPages } from "./sources";
+
+/**
+ * The schedule: collect anything running; re-analyze weekly; otherwise search once a day
+ * (found posts wait for review unless the page has auto-write on).
+ */
 export async function tick(): Promise<Record<string, string>> {
   const cfg = await getConfig();
   const out: Record<string, string> = {};
+  const today = new Date().toISOString().slice(0, 10);
   for (const p of cfg.pages) {
     const st = await getState(p.id);
-    out[p.name] = st.job && (st.job.status === "collecting" || st.job.status === "writing") ? await collectJob(p.id) : await startJob(p.id);
+    if (busy(st)) out[p.name] = await collectJob(p.id);
+    else if (!st.analysis) out[p.name] = "waiting for the first analysis (start it in the app)";
+    else if (Date.now() - Date.parse(st.analysis.at) > REANALYZE_DAYS * 864e5) out[p.name] = await startAnalysis(p.id);
+    else if (st.reviewReadyAt && !p.autoWrite) out[p.name] = "found posts are waiting for review";
+    else if (st.lastJob?.kind !== "analyze" && st.lastJob?.finishedAt.startsWith(today)) out[p.name] = "already ran today";
+    else out[p.name] = await startSearch(p.id);
   }
   return out;
 }

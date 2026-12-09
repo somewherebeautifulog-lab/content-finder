@@ -84,6 +84,19 @@ export default function SettingsForm({ initial }: { initial: AppConfig }) {
               <input inputMode="numeric" value={p.ideasPerDay} onChange={(e) => set(i, { ideasPerDay: Number(e.target.value) })} />
             </div>
           </div>
+          <div className="grid2">
+            <div>
+              <label>Posts per search round</label>
+              <input inputMode="numeric" value={p.searchSize} onChange={(e) => set(i, { searchSize: Number(e.target.value) })} />
+            </div>
+            <div>
+              <label>After the morning search</label>
+              <select value={p.autoWrite ? "1" : "0"} onChange={(e) => set(i, { autoWrite: e.target.value === "1" })}>
+                <option value="0">Let me review first</option>
+                <option value="1">Write ideas automatically</option>
+              </select>
+            </div>
+          </div>
           <label>Competitor Facebook pages (one URL or handle per line)</label>
           <textarea value={p.competitors} onChange={(e) => set(i, { competitors: e.target.value })} />
           <label>Keywords (one per line)</label>

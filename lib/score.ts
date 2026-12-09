@@ -69,6 +69,7 @@ export function analyzeOwn(items: Item[]): OwnPostStat[] {
     url: i.url,
     text: i.text,
     image: i.image,
+    mediaType: i.mediaType,
     postedAt: i.postedAt,
     likes: i.likes,
     comments: i.comments,

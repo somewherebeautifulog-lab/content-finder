@@ -24,6 +24,10 @@ export interface PageConfig {
   url: string;
   postsPerDay: number;
   ideasPerDay: number;
+  /** Roughly how many posts one search round should collect (small batches to start). */
+  searchSize: number;
+  /** Write ideas automatically after the morning search (off = review found posts first). */
+  autoWrite: boolean;
   competitors: string[];
   keywords: string[];
   /** Short notes on tone / audience / things to avoid. */
@@ -53,6 +57,7 @@ export interface Item {
   text: string;
   author: string;
   image?: string;
+  mediaType?: string;
   postedAt?: string;
   likes: number;
   comments: number;
@@ -65,17 +70,56 @@ export interface Item {
   why?: string;
 }
 
+/** A found post waiting for review before ideas are written. */
+export interface Candidate extends Item {
+  topic: string;
+  selected: boolean;
+}
+
 export interface OwnPostStat {
   id: string;
   url: string;
   text: string;
   image?: string;
+  mediaType?: string;
   postedAt?: string;
   likes: number;
   comments: number;
   shares: number;
   shareRatio: number;
   viral: boolean;
+  /** Labels from the AI analysis */
+  contentType?: string;
+  topic?: string;
+  format?: string;
+}
+
+export interface GroupStat {
+  name: string;
+  posts: number;
+  avgShares: number;
+  avgShareRatio: number;
+  viral: number;
+  /** avg shares of this group ÷ avg shares of the page */
+  lift: number;
+}
+
+export interface PageAnalysis {
+  at: string;
+  postsAnalyzed: number;
+  medianShares: number;
+  avgShareRatio: number;
+  summary: string;
+  whatGoesViral: string[];
+  whatWorks: string[];
+  whatFlops: string[];
+  byType: GroupStat[];
+  byTopic: GroupStat[];
+  byFormat: GroupStat[];
+  byWeekday: GroupStat[];
+  suggestedKeywords: string[];
+  searchPhrases: string[];
+  costUsd: number;
 }
 
 export interface RunRef {
@@ -91,6 +135,7 @@ export interface RunRef {
 
 export interface Job {
   id: string;
+  kind: "analyze" | "search";
   startedAt: string;
   status: "collecting" | "writing" | "done" | "failed";
   runs: RunRef[];
@@ -98,12 +143,24 @@ export interface Job {
   finishedAt?: string;
 }
 
+export interface LastJob {
+  id: string;
+  kind: "analyze" | "search" | "write";
+  finishedAt: string;
+  status: string;
+  message?: string;
+  costUsd: number;
+}
+
 export interface PageState {
   ownPosts: OwnPostStat[];
   ownAnalyzedAt?: string;
+  analysis?: PageAnalysis;
   learnedQueries: string[];
   job?: Job;
-  lastJob?: { id: string; finishedAt: string; status: string; message?: string; ideas: number; costUsd: number };
+  lastJob?: LastJob;
+  /** When the found posts were collected; cleared after ideas are written from them. */
+  reviewReadyAt?: string;
   seenKeys: string[];
 }
 

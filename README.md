@@ -2,30 +2,14 @@
 
 A phone-friendly, password-protected app that finds image post ideas for my Facebook pages every morning.
 
-## What it does each day (per page)
+## How it works (per page, 4 steps)
 
-1. **My page:** reads the latest ~30 public posts (no page token needed) and computes the
-   **share ratio** = shares ÷ (likes + comments). A post is **VIRAL** when it has at least 2× the
-   page's median shares *and* a top-quarter share ratio. See the "My posts" tab.
-2. **Searches** through [Monid](https://monid.ai) (one API key, one wallet):
-   | Source | Monid endpoint | Ranked by |
-   |---|---|---|
-   | Facebook competitor pages | `everyinfra /facebook/user_posts` | shares (×3), comments, likes |
-   | Facebook keyword search | `everyinfra /facebook/search` (most popular) | same |
-   | More like my viral posts | AI-made search phrases from my viral posts → Facebook + Pinterest | same |
-   | Instagram | `litescrape /instagram/search-popular` | likes, comments, views |
-   | Pinterest | `everyinfra /pinterest/search` | **saves** |
-   | Reddit | `anyapi /reddit.search` (top, month) | upvotes, comments |
-   | X | `anyapi /twitter.search` (Top, images) | reposts (×3), likes |
-3. **Ranking:** each post's number is divided by the median of its platform in today's batch
-   ("4.8× typical facebook"), so platforms compare fairly. Posts already used before are skipped.
-4. **Writing:** the AI (Vercel AI Gateway) writes ~50 new ideas (configurable) **in the page's own voice**,
-   using my best posts as style examples. Each idea has a caption, an image description, the reason, and links
-   to the source posts with their numbers.
-5. **Duplicate check:** every new idea is compared word-by-word with all earlier ideas (new, used, skipped)
-   and my own posts; near-duplicates are dropped.
+1. **My page.** Add the Facebook page link and tap *Analyze my page*. The app reads the latest 50 public posts and computes the share ratio (shares ÷ (likes + comments)). A post is marked viral when it has at least 2× the page's median shares and a top-quarter ratio. The AI (Opus 5.5, high reasoning) then labels every post by content type, topic and format and looks at the top and bottom images. It reports what goes viral, what works and what flops, with real numbers per group (avg shares and lift vs. the page). The analysis runs again on its own every 7 days.
+2. **Topics.** Add competitor pages (or find them by keyword) and keywords, or tap the suggested keywords from the analysis. The app lists every search it would run, with about 150 posts preselected per round (*Posts per search round* in Settings) and an estimated cost. Tick what to run, then start it.
+3. **Found posts.** Results are ranked by numbers and grouped by topic: Facebook shares, Pinterest saves, X reposts, each compared with the median of its platform. Untick the posts or topics you don't want.
+4. **Ideas.** *Write ideas* turns the selected posts into new ideas in the page's own voice, using the analysis, with a duplicate check. Use / Skip / Copy each one.
 
-In the app: one tab per page, **Use / Skip / Copy** on every idea, Undo, "Used today 3/10".
+The morning schedule re-analyzes weekly, runs the daily search and stops at step 3 for review. Set *After the morning search → Write ideas automatically* to skip the review.
 
 ## Spending cap
 
