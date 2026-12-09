@@ -135,7 +135,7 @@ export interface RunRef {
 
 export interface Job {
   id: string;
-  kind: "analyze" | "search";
+  kind: "analyze" | "search" | "viral";
   startedAt: string;
   status: "collecting" | "writing" | "done" | "failed";
   runs: RunRef[];
@@ -145,7 +145,7 @@ export interface Job {
 
 export interface LastJob {
   id: string;
-  kind: "analyze" | "search" | "write";
+  kind: "analyze" | "search" | "write" | "viral" | "own";
   finishedAt: string;
   status: string;
   message?: string;
@@ -164,6 +164,9 @@ export interface PageState {
   /** When the found posts were collected; cleared after ideas are written from them. */
   reviewReadyAt?: string;
   seenKeys: string[];
+  /** When the last "Find viral posts" search finished, and the searches it used. */
+  viralAt?: string;
+  viralQueries?: string[];
 }
 
 export interface IdeaSource {

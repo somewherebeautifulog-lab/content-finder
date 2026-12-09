@@ -1,5 +1,5 @@
 import { get, put } from "@vercel/blob";
-import type { AppConfig, Candidate, Idea, MonthSpend, PageConfig, PageState, SpendEntry } from "./types";
+import type { AppConfig, Candidate, Idea, Item, MonthSpend, PageConfig, PageState, SpendEntry } from "./types";
 
 /**
  * All app data lives in a private Vercel Blob store as small JSON files.
@@ -78,6 +78,10 @@ export const saveState = (pageId: string, s: PageState) => writeJson(`pages/${pa
 
 export const getCandidates = (pageId: string) => readJson<Candidate[]>(`pages/${pageId}/candidates.json`, []);
 export const saveCandidates = (pageId: string, c: Candidate[]) => writeJson(`pages/${pageId}/candidates.json`, c);
+
+/** Posts from the simple "Find viral posts" search (no AI), best first. */
+export const getViral = (pageId: string) => readJson<Item[]>(`pages/${pageId}/viral.json`, []);
+export const saveViral = (pageId: string, items: Item[]) => writeJson(`pages/${pageId}/viral.json`, items);
 
 export const getIdeas = (pageId: string) => readJson<Idea[]>(`pages/${pageId}/ideas.json`, []);
 export const saveIdeas = (pageId: string, ideas: Idea[]) => writeJson(`pages/${pageId}/ideas.json`, ideas);

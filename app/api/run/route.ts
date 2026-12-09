@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { collectJob, findPages, previewSearch, startAnalysis, startSearch, writeFromSelected } from "@/lib/pipeline";
+import { collectJob, fetchOwnOnly, findPages, startViral, previewSearch, startAnalysis, startSearch, writeFromSelected } from "@/lib/pipeline";
 import { addSpend } from "@/lib/store";
 
 export const maxDuration = 300;
 
-type Body = { pageId: string; action: "analyze" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string };
+type Body = { pageId: string; action: "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string };
 
 /** Every step the app can start by hand. */
 export async function POST(request: Request) {
@@ -12,6 +12,10 @@ export async function POST(request: Request) {
   switch (b.action) {
     case "analyze":
       return NextResponse.json({ message: await startAnalysis(b.pageId) });
+    case "fetchOwn":
+      return NextResponse.json({ message: await fetchOwnOnly(b.pageId) });
+    case "viral":
+      return NextResponse.json({ message: await startViral(b.pageId) });
     case "preview":
       return NextResponse.json(await previewSearch(b.pageId));
     case "search":

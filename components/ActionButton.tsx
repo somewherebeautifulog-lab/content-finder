@@ -7,7 +7,7 @@ import { post } from "@/lib/client";
 /** A button that runs one step through /api/run and shows the answer. */
 export default function ActionButton(props: {
   pageId: string;
-  action: "analyze" | "search" | "write";
+  action: "analyze" | "fetchOwn" | "viral" | "search" | "write";
   label: string;
   confirm?: string;
   busyText?: string;

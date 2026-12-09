@@ -64,6 +64,20 @@ const pinSearch = (source: SourceKey, q: string): RunSpec => ({
   maxCost: 0.005,
 });
 
+/** Facebook post search limited to a date range (AnyAPI, about 20 posts per call). */
+export const fbRecentSearch = (q: string, startDate: string, endDate: string): RunSpec => ({
+  key: `viral|fb|${q}`,
+  source: "fbKeywords",
+  platform: "facebook",
+  query: q,
+  provider: "anyapi",
+  endpoint: "/facebook.search_posts",
+  input: { body: { query: q, route: "dolphin", limit: 20, startDate, endDate, max_cost_usd: 0.02 } },
+  expected: 20,
+  estUsd: 0.016,
+  maxCost: 0.021,
+});
+
 /** Every search this page could run, grouped by source, best sources first. */
 export function allSearches(page: PageConfig, state: PageState): RunSpec[][] {
   const s = page.sources;
@@ -221,9 +235,9 @@ export function normalize(run: Pick<RunRef, "source" | "query" | "platform">, ou
       mediaType: (firstMedia?.type as string) || (pick(node, "media_type", "type") as string) || undefined,
       image: (pick(node, "image_url", "display_url", "thumbnail_url", "image") as string) || (firstMedia?.url as string) || undefined,
       postedAt: toIso(pick(node, "posted_at", "createdUtc", "created_at", "creation_time", "taken_at", "timestamp")),
-      likes: num(pick(node, "like_count", "likeCount", "likes", "reaction_count", "score", "edge_liked_by", "like")),
-      comments: num(pick(node, "comment_count", "replyCount", "numComments", "comments", "edge_media_to_comment")),
-      shares: num(pick(node, "share_count", "retweetCount", "shares", "reshare_count")) + num(node.quoteCount),
+      likes: num(pick(node, "like_count", "likeCount", "likes", "reaction_count", "reactionCount", "score", "edge_liked_by", "like")),
+      comments: num(pick(node, "comment_count", "commentCount", "replyCount", "numComments", "comments", "edge_media_to_comment")),
+      shares: num(pick(node, "share_count", "shareCount", "retweetCount", "shares", "reshare_count")) + num(node.quoteCount),
       saves: num(pick(node, "save_count", "repin_count", "bookmarkCount", "saves")),
       views: num(pick(node, "view_count", "viewCount", "play_count", "video_view_count")),
     });

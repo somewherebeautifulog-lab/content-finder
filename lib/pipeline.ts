@@ -1,6 +1,6 @@
-import { addSpend, getCandidates, getConfig, getIdeas, getSpend, getState, saveCandidates, saveIdeas, saveState } from "./store";
+import { addSpend, getCandidates, getConfig, getIdeas, getSpend, getState, saveCandidates, saveIdeas, saveState, saveViral } from "./store";
 import { getRun, isTerminal, runError, startRun } from "./monid";
-import { fbUrl, normalize, planSearch, type RunSpec } from "./sources";
+import { fbRecentSearch, fbUrl, normalize, planSearch, type RunSpec } from "./sources";
 import { analyzeOwn, rankItems } from "./score";
 import { DupChecker } from "./dedupe";
 import { writeIdeas } from "./ideas";
@@ -155,6 +155,99 @@ async function fetchOwnPosts(page: PageConfig, jobId: string): Promise<RunRef> {
   return ref;
 }
 
+function keepOwn(state: PageState, items: Item[]) {
+  const labels = new Map(state.ownPosts.map((p) => [p.id, p]));
+  state.ownPosts = analyzeOwn(items).map((p) => {
+    const old = labels.get(p.id);
+    return old ? { ...p, contentType: old.contentType, topic: old.topic, format: old.format } : p;
+  });
+  state.ownFetchedAt = new Date().toISOString();
+}
+
+/** Fetches the page's latest posts and saves them, with no AI step (about 1-3 minutes). */
+export async function fetchOwnOnly(pageId: string): Promise<string> {
+  const { page: p0 } = await loadPage(pageId);
+  if (p0 && !p0.url.trim()) return "Add your Facebook page link first";
+  const pre = await preflight(pageId, OWN_TARGET * OWN_CALL_USD);
+  if ("error" in pre) return pre.error!;
+  const { page, state } = pre;
+  const jobId = `${pageId}-own-${Date.now().toString(36)}`;
+  const ref = await fetchOwnPosts(page, jobId);
+  await addSpend([{ kind: "monid", usd: ref.costUsd, note: `${page.name}: own posts (${ref.items.length})` }]);
+  const fresh = await getState(pageId);
+  if (ref.items.length) keepOwn(fresh, ref.items);
+  const msg = ref.items.length ? `Got ${ref.items.length} of your posts` : `No posts came back: ${ref.error}`;
+  finish(fresh, "own", ref.items.length ? "done" : "failed", msg, ref.costUsd, jobId);
+  await saveState(pageId, fresh);
+  return msg;
+}
+
+const VIRAL_TARGET = 100;
+const VIRAL_DAYS = 7;
+const VIRAL_SEARCHES = 7;
+const STOP = new Set("the a an and or of to in on for is are was were you your my our we i it this that with be at as if so not no do".split(" "));
+
+/**
+ * Search words for the simple viral search, with no AI: the opening words of the page's
+ * viral (then most-shared) posts, then the page's keywords if there is room.
+ */
+function viralQueries(page: PageConfig, state: PageState): string[] {
+  const out: string[] = [];
+  const add = (q: string) => {
+    const t = q.trim().replace(/\s+/g, " ");
+    if (t && !out.some((o) => o.toLowerCase() === t.toLowerCase())) out.push(t);
+  };
+  // Viral posts first, then the rest by shares.
+  const top = [...state.ownPosts].sort((a, b) => Number(b.viral) - Number(a.viral) || b.shares - a.shares);
+  for (const p of top) {
+    if (out.length >= VIRAL_SEARCHES) break;
+    const words = (p.text || "").replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/).filter(Boolean);
+    const firstLine = words.slice(0, 6);
+    while (firstLine.length && STOP.has(firstLine[firstLine.length - 1].toLowerCase())) firstLine.pop();
+    if (firstLine.length >= 2) add(firstLine.join(" "));
+  }
+  page.keywords.forEach(add);
+  return out.slice(0, VIRAL_SEARCHES);
+}
+
+/** The simple search: Facebook posts from the last 7 days, ranked by shares. No AI, no choices. */
+export async function startViral(pageId: string): Promise<string> {
+  const { page: p0 } = await loadPage(pageId);
+  if (!p0) return "unknown page";
+  const st0 = await getState(pageId);
+  const queries = viralQueries(p0, st0);
+  if (!queries.length) return "Nothing to search for yet: press “Fetch my posts” first, or add keywords in Topics";
+  const end = new Date();
+  const start = new Date(Date.now() - VIRAL_DAYS * 864e5);
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const specs = queries.map((q) => fbRecentSearch(q, day(start), day(end)));
+  const pre = await preflight(pageId, specs.reduce((s, r) => s + r.estUsd, 0));
+  if ("error" in pre) return pre.error!;
+  pre.state.viralQueries = queries;
+  await launch(pageId, "viral", specs, pre.state, pre.page.name);
+  return `Searching Facebook for the last ${VIRAL_DAYS} days: ${queries.join(" · ")}`;
+}
+
+/** Keeps the best ~100 posts from the last 7 days, most shared first. */
+async function saveViralResults(page: PageConfig, state: PageState, job: Job): Promise<string> {
+  const ownIds = new Set(state.ownPosts.map((o) => o.id));
+  const since = Date.now() - (VIRAL_DAYS + 1) * 864e5;
+  const uniq = new Map<string, Item>();
+  for (const i of job.runs.flatMap((r) => r.items)) {
+    if (ownIds.has(i.id) || (!i.text && !i.image)) continue;
+    if (i.postedAt && Date.parse(i.postedAt) < since) continue;
+    if (!uniq.has(i.key)) uniq.set(i.key, i);
+  }
+  const ranked = rankItems([...uniq.values()]).sort((a, b) => b.shares - a.shares || (b.score ?? 0) - (a.score ?? 0));
+  const keep = ranked.slice(0, VIRAL_TARGET);
+  await saveViral(page.id, keep);
+  state.viralAt = new Date().toISOString();
+  const errs = job.runs.filter((r) => r.error);
+  const errNote = errs.length ? ` (${errs.length} of ${job.runs.length} searches failed: ${errs[0].error?.slice(0, 120)})` : "";
+  if (!keep.length && errs.length === job.runs.length) throw new Error(`All searches failed: ${errs[0].error}`);
+  return `Found ${keep.length} Facebook posts from the last ${VIRAL_DAYS} days${errNote}`;
+}
+
 /** Step 1: fetch the page's own latest 50 posts (about 1 minute); the analysis runs right after. */
 export async function startAnalysis(pageId: string): Promise<string> {
   const { page: p0 } = await loadPage(pageId);
@@ -177,15 +270,8 @@ export async function startAnalysis(pageId: string): Promise<string> {
   await saveState(pageId, state);
   const ref = await fetchOwnPosts(page, jobId);
   await addSpend([{ kind: "monid", usd: ref.costUsd, note: `${page.name}: own posts (${ref.items.length})` }]);
-  if (ref.items.length) {
-    // Save the posts now so they show in the app even if the AI step fails.
-    const labels = new Map(state.ownPosts.map((p) => [p.id, p]));
-    state.ownPosts = analyzeOwn(ref.items).map((p) => {
-      const old = labels.get(p.id);
-      return old ? { ...p, contentType: old.contentType, topic: old.topic, format: old.format } : p;
-    });
-    state.ownFetchedAt = new Date().toISOString();
-  }
+  // Save the posts now so they show in the app even if the AI step fails.
+  if (ref.items.length) keepOwn(state, ref.items);
   state.job.runs = [ref];
   await saveState(pageId, state);
   return ref.items.length ? `Got ${ref.items.length} posts, analyzing…` : `No posts came back: ${ref.error}`;
@@ -275,6 +361,8 @@ export async function collectJob(pageId: string): Promise<string> {
       state.learnedQueries = analysis.searchPhrases;
       cost += analysis.costUsd;
       message = `Analyzed ${posts.length} posts (${posts.filter((p) => p.viral).length} viral)`;
+    } else if (job.kind === "viral") {
+      message = await saveViralResults(page, state, job);
     } else {
       message = await toReview(page, state, job);
     }
