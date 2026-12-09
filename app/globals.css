@@ -1,0 +1,71 @@
+:root {
+  --bg: #f4f5f7;
+  --card: #fff;
+  --text: #111827;
+  --muted: #6b7280;
+  --line: #e5e7eb;
+  --brand: #2563eb;
+  --good: #059669;
+  --bad: #dc2626;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+}
+a { color: var(--brand); text-decoration: none; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 12px 12px 80px; }
+.top { position: sticky; top: 0; z-index: 10; background: var(--text); color: #fff; }
+.top .wrap { padding-bottom: 0; }
+.row { display: flex; align-items: center; gap: 8px; }
+.between { justify-content: space-between; }
+.brand { font-weight: 700; font-size: 17px; }
+.top a { color: #cbd5e1; font-size: 14px; }
+.tabs { display: flex; gap: 4px; overflow-x: auto; margin-top: 10px; scrollbar-width: none; }
+.tab { padding: 10px 14px; border-radius: 10px 10px 0 0; color: #cbd5e1 !important; white-space: nowrap; font-size: 15px !important; }
+.tab.on { background: var(--bg); color: var(--text) !important; font-weight: 600; }
+.sub { display: flex; gap: 6px; margin: 4px 0 12px; overflow-x: auto; }
+.chip { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 14px; white-space: nowrap; }
+.chip.on { background: var(--text); color: #fff; border-color: var(--text); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+.muted { color: var(--muted); font-size: 13px; }
+.title { font-weight: 650; font-size: 16px; margin: 0 0 6px; }
+.caption { white-space: pre-wrap; background: #f9fafb; border-radius: 10px; padding: 10px; margin: 8px 0; font-size: 15px; }
+.label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-top: 8px; }
+.srcs { display: flex; gap: 8px; overflow-x: auto; margin-top: 8px; }
+.src { flex: 0 0 auto; width: 150px; font-size: 12px; color: var(--muted); }
+.src img { width: 150px; height: 110px; object-fit: cover; border-radius: 8px; background: var(--line); display: block; }
+.btns { display: flex; gap: 8px; margin-top: 12px; }
+button, .btn {
+  font: inherit; border: 0; border-radius: 10px; padding: 12px 14px; cursor: pointer;
+  background: var(--line); color: var(--text); font-weight: 600; flex: 1; text-align: center;
+}
+button:disabled { opacity: .5; }
+.use { background: var(--good); color: #fff; }
+.skip { background: #fee2e2; color: var(--bad); }
+.primary { background: var(--brand); color: #fff; }
+.small { flex: 0 0 auto; padding: 8px 12px; font-size: 14px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.stat b { display: block; font-size: 18px; }
+.bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
+.bar i { display: block; height: 100%; background: var(--brand); }
+.bar.warn i { background: var(--bad); }
+input, textarea, select {
+  font: inherit; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff;
+}
+textarea { min-height: 90px; }
+label { display: block; font-size: 14px; font-weight: 600; margin: 12px 0 4px; }
+.check { display: flex; align-items: center; gap: 8px; font-weight: 400; margin: 6px 0; }
+.check input { width: auto; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td, th { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.badge { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #dcfce7; color: var(--good); font-weight: 700; }
+.err { color: var(--bad); }
+.thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: var(--line); }

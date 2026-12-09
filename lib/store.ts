@@ -1,0 +1,92 @@
+import { get, put } from "@vercel/blob";
+import type { AppConfig, Idea, MonthSpend, PageConfig, PageState, SpendEntry } from "./types";
+
+/**
+ * All app data lives in a private Vercel Blob store as small JSON files.
+ * Data changes never touch git, so they never trigger a deployment.
+ */
+
+async function readJson<T>(path: string, fallback: T): Promise<T> {
+  try {
+    const res = await get(path, { access: "private", useCache: false });
+    if (!res || !res.stream) return fallback;
+    const text = await new Response(res.stream).text();
+    return JSON.parse(text) as T;
+  } catch (err) {
+    if (err instanceof Error && /not.?found/i.test(err.name + err.message)) return fallback;
+    throw err;
+  }
+}
+
+async function writeJson(path: string, value: unknown): Promise<void> {
+  await put(path, JSON.stringify(value), {
+    access: "private",
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    contentType: "application/json",
+    cacheControlMaxAge: 60,
+  });
+}
+
+export const DEFAULT_SOURCES = {
+  fbCompetitors: true,
+  fbKeywords: true,
+  instagram: true,
+  pinterest: true,
+  reddit: true,
+  x: true,
+  similar: true,
+};
+
+export function newPage(name = "My page"): PageConfig {
+  return {
+    id: Math.random().toString(36).slice(2, 8),
+    name,
+    url: "",
+    postsPerDay: 10,
+    ideasPerDay: 50,
+    competitors: [],
+    keywords: [],
+    voiceNotes: "",
+    sources: { ...DEFAULT_SOURCES },
+  };
+}
+
+const DEFAULT_CONFIG: AppConfig = {
+  monthlyCapUsd: 20,
+  aiModel: process.env.AI_MODEL || "anthropic/claude-sonnet-5.5",
+  pages: [],
+};
+
+export async function getConfig(): Promise<AppConfig> {
+  const cfg = await readJson<AppConfig>("config.json", DEFAULT_CONFIG);
+  cfg.pages = cfg.pages.map((p) => ({ ...newPage(), ...p, sources: { ...DEFAULT_SOURCES, ...p.sources } }));
+  return cfg;
+}
+export const saveConfig = (cfg: AppConfig) => writeJson("config.json", cfg);
+
+const EMPTY_STATE: PageState = { ownPosts: [], learnedQueries: [], seenKeys: [] };
+export const getState = (pageId: string) => readJson<PageState>(`pages/${pageId}/state.json`, { ...EMPTY_STATE });
+export const saveState = (pageId: string, s: PageState) => writeJson(`pages/${pageId}/state.json`, s);
+
+export const getIdeas = (pageId: string) => readJson<Idea[]>(`pages/${pageId}/ideas.json`, []);
+export const saveIdeas = (pageId: string, ideas: Idea[]) => writeJson(`pages/${pageId}/ideas.json`, ideas);
+
+export function monthKey(d = new Date()) {
+  return d.toISOString().slice(0, 7);
+}
+export const getSpend = (month = monthKey()) =>
+  readJson<MonthSpend>(`spend/${month}.json`, { month, totalUsd: 0, entries: [] });
+
+export async function addSpend(entries: Omit<SpendEntry, "at">[]) {
+  const real = entries.filter((e) => e.usd > 0);
+  if (!real.length) return;
+  const s = await getSpend();
+  const at = new Date().toISOString();
+  for (const e of real) {
+    s.entries.push({ ...e, at });
+    s.totalUsd = Math.round((s.totalUsd + e.usd) * 1e6) / 1e6;
+  }
+  s.entries = s.entries.slice(-2000);
+  await writeJson(`spend/${s.month}.json`, s);
+}
