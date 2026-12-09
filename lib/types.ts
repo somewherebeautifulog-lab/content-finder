@@ -154,6 +154,8 @@ export interface LastJob {
 
 export interface PageState {
   ownPosts: OwnPostStat[];
+  /** When ownPosts were last fetched (saved right away, before the AI step). */
+  ownFetchedAt?: string;
   ownAnalyzedAt?: string;
   analysis?: PageAnalysis;
   learnedQueries: string[];

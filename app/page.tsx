@@ -192,35 +192,39 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
                 <Groups title="By topic" rows={a.byTopic} />
                 <Groups title="By format" rows={a.byFormat} />
                 <Groups title="By weekday" rows={a.byWeekday} />
-                <div className="card">
-                  <h3 className="title">Your posts, by share ratio</h3>
-                  <p className="muted" style={{ marginTop: 0 }}>
-                    Share ratio = shares ÷ (likes + comments). <span className="badge">VIRAL</span> = at least 2× your median shares and a
-                    top-quarter share ratio.
-                  </p>
-                  <table>
-                    <tbody>
-                      {state.ownPosts.map((p) => (
-                        <tr key={p.id}>
-                          <td style={{ width: 60 }}>
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            {p.image && <img className="thumb" src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-                          </td>
-                          <td>
-                            <a href={p.url} target="_blank" rel="noreferrer">{(p.text || "(image only)").slice(0, 90)}</a>{" "}
-                            {p.viral && <span className="badge">VIRAL</span>}
-                            <div className="muted">
-                              {p.shares} shares · {p.likes} likes · {p.comments} comments · ratio {p.shareRatio}
-                              {p.contentType && ` · ${p.contentType} · ${p.topic} · ${p.format}`}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
                 <Link className="btn primary" href={href("topics")}>Next: choose topics →</Link>
               </>
+            )}
+            {state.ownPosts.length > 0 && (
+              <div className="card">
+                <h3 className="title">Your posts, by share ratio ({state.ownPosts.length})</h3>
+                <p className="muted" style={{ marginTop: 0 }}>
+                  Share ratio = shares ÷ (likes + comments). <span className="badge">VIRAL</span> = at least 2× your median shares and a
+                  top-quarter share ratio.
+                  {state.ownFetchedAt && ` Fetched ${new Date(state.ownFetchedAt).toLocaleString()}.`}
+                  {!a && " The AI analysis hasn't run yet: press Analyze again to analyze these posts (no new fetch needed for 24 h)."}
+                </p>
+                <table>
+                  <tbody>
+                    {state.ownPosts.map((p) => (
+                      <tr key={p.id}>
+                        <td style={{ width: 60 }}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          {p.image && <img className="thumb" src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+                        </td>
+                        <td>
+                          <a href={p.url} target="_blank" rel="noreferrer">{(p.text || "(image only)").slice(0, 90)}</a>{" "}
+                          {p.viral && <span className="badge">VIRAL</span>}
+                          <div className="muted">
+                            {p.shares} shares · {p.likes} likes · {p.comments} comments · ratio {p.shareRatio}
+                            {p.contentType && ` · ${p.contentType} · ${p.topic} · ${p.format}`}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </>
         )}

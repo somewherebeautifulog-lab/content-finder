@@ -163,10 +163,29 @@ export async function startAnalysis(pageId: string): Promise<string> {
   if ("error" in pre) return pre.error!;
   const { page, state } = pre;
   const jobId = `${pageId}-analyze-${Date.now().toString(36)}`;
-  state.job = { id: jobId, kind: "analyze", startedAt: new Date().toISOString(), status: "collecting", runs: [] };
+  const startedAt = new Date().toISOString();
+  // Posts fetched in the last 24 h but never analyzed (e.g. the AI step failed): reuse them, don't pay to fetch again.
+  const fetchedMs = state.ownFetchedAt ? Date.parse(state.ownFetchedAt) : 0;
+  const analyzedMs = state.ownAnalyzedAt ? Date.parse(state.ownAnalyzedAt) : 0;
+  if (state.ownPosts.length && Date.now() - fetchedMs < 24 * 36e5 && analyzedMs < fetchedMs) {
+    const reuse: RunRef = { source: "own", query: page.url, platform: "facebook", done: true, costUsd: 0, items: [] };
+    state.job = { id: jobId, kind: "analyze", startedAt, status: "collecting", runs: [reuse] };
+    await saveState(pageId, state);
+    return `Using the ${state.ownPosts.length} posts fetched ${new Date(fetchedMs).toLocaleString()}, analyzing…`;
+  }
+  state.job = { id: jobId, kind: "analyze", startedAt, status: "collecting", runs: [] };
   await saveState(pageId, state);
   const ref = await fetchOwnPosts(page, jobId);
   await addSpend([{ kind: "monid", usd: ref.costUsd, note: `${page.name}: own posts (${ref.items.length})` }]);
+  if (ref.items.length) {
+    // Save the posts now so they show in the app even if the AI step fails.
+    const labels = new Map(state.ownPosts.map((p) => [p.id, p]));
+    state.ownPosts = analyzeOwn(ref.items).map((p) => {
+      const old = labels.get(p.id);
+      return old ? { ...p, contentType: old.contentType, topic: old.topic, format: old.format } : p;
+    });
+    state.ownFetchedAt = new Date().toISOString();
+  }
   state.job.runs = [ref];
   await saveState(pageId, state);
   return ref.items.length ? `Got ${ref.items.length} posts, analyzing…` : `No posts came back: ${ref.error}`;
@@ -242,12 +261,13 @@ export async function collectJob(pageId: string): Promise<string> {
     let message: string;
     let cost = monidCost;
     if (job.kind === "analyze") {
-      const own = job.runs.flatMap((r) => r.items);
+      const fetched = job.runs.flatMap((r) => r.items);
+      const own = fetched.length ? analyzeOwn(fetched) : state.ownPosts;
       if (!own.length) {
         const err = job.runs.find((r) => r.error)?.error;
         throw new Error(`No posts came back from your page${err ? `: ${err}` : ". Check the page link is public."}`);
       }
-      const { analysis, posts } = await analyzePage({ model: cfg.aiModel, reasoning: cfg.aiReasoning, page, posts: analyzeOwn(own) });
+      const { analysis, posts } = await analyzePage({ model: cfg.aiModel, reasoning: cfg.aiReasoning, page, posts: own });
       await addSpend([{ kind: "ai", usd: analysis.costUsd, note: `${page.name}: page analysis` }]);
       state.analysis = analysis;
       state.ownPosts = posts;
