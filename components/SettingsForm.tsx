@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { SOURCE_LABELS, type AppConfig, type PageConfig, type SourceKey } from "@/lib/types";
+import { SOURCE_LABELS, type AppConfig, type PageConfig, type Reasoning, type SourceKey } from "@/lib/types";
 
 type Draft = Omit<PageConfig, "competitors" | "keywords"> & { competitors: string; keywords: string };
 
@@ -12,6 +12,7 @@ export default function SettingsForm({ initial }: { initial: AppConfig }) {
   const router = useRouter();
   const [cap, setCap] = useState(String(initial.monthlyCapUsd));
   const [model, setModel] = useState(initial.aiModel);
+  const [reasoning, setReasoning] = useState<Reasoning>(initial.aiReasoning);
   const [pages, setPages] = useState<Draft[]>(initial.pages.map(toDraft));
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,7 +25,7 @@ export default function SettingsForm({ initial }: { initial: AppConfig }) {
     const res = await fetch("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ monthlyCapUsd: Number(cap), aiModel: model, pages, ...extra }),
+      body: JSON.stringify({ monthlyCapUsd: Number(cap), aiModel: model, aiReasoning: reasoning, pages, ...extra }),
     });
     setBusy(false);
     if (!res.ok) return setMsg("Could not save");
@@ -48,6 +49,12 @@ export default function SettingsForm({ initial }: { initial: AppConfig }) {
             <input value={model} onChange={(e) => setModel(e.target.value)} />
           </div>
         </div>
+        <label>AI reasoning</label>
+        <select value={reasoning} onChange={(e) => setReasoning(e.target.value as Reasoning)}>
+          {["low", "medium", "high", "xhigh", "max"].map((r) => (
+            <option key={r} value={r}>{r}</option>
+          ))}
+        </select>
         <p className="muted">The cap covers Monid searches + AI writing. A run that would go over it is skipped.</p>
       </div>
 

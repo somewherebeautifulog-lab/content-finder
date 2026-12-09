@@ -6,8 +6,9 @@ import { DupChecker } from "./dedupe";
 import { writeIdeas } from "./ideas";
 import type { Idea, Item, Job, PageConfig, RunRef } from "./types";
 
-const AI_EST_PER_BATCH = 0.12;
-const BATCH = 25;
+// Opus 5.5 with high reasoning: ~15 ideas per call keeps each call well under the 300 s function limit.
+const AI_EST_PER_BATCH = 0.3;
+const BATCH = 15;
 const MAX_WAIT_MIN = 40;
 
 async function pool<T, R>(xs: T[], n: number, fn: (x: T, i: number) => Promise<R>): Promise<R[]> {
@@ -191,7 +192,7 @@ async function finishJob(page: PageConfig, state: Awaited<ReturnType<typeof getS
       const cands = ranked.slice(b * slice, b * slice + slice);
       const pool = cands.length >= 10 ? cands : ranked.slice(0, slice);
       const want = Math.min(BATCH, page.ideasPerDay - b * BATCH);
-      return writeIdeas({ model: cfg.aiModel, page, count: want + 4, candidates: pool, own: state.ownPosts, avoid }).catch(
+      return writeIdeas({ model: cfg.aiModel, reasoning: cfg.aiReasoning, page, count: want + 3, candidates: pool, own: state.ownPosts, avoid }).catch(
         (e) => ({ ideas: [], searchPhrases: [] as string[], costUsd: 0, error: String(e) }),
       );
     }),

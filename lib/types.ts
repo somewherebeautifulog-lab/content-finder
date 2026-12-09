@@ -31,9 +31,12 @@ export interface PageConfig {
   sources: Record<SourceKey, boolean>;
 }
 
+export type Reasoning = "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface AppConfig {
   monthlyCapUsd: number;
   aiModel: string;
+  aiReasoning: Reasoning;
   pages: PageConfig[];
 }
 

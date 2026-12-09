@@ -19,6 +19,7 @@ export async function POST(request: Request) {
   const cfg = await getConfig();
   if (body.monthlyCapUsd !== undefined) cfg.monthlyCapUsd = Math.max(0, Number(body.monthlyCapUsd) || 0);
   if (body.aiModel) cfg.aiModel = String(body.aiModel).trim();
+  if (body.aiReasoning && ["low", "medium", "high", "xhigh", "max"].includes(body.aiReasoning)) cfg.aiReasoning = body.aiReasoning;
   if (body.pages) {
     cfg.pages = body.pages.map((p: Partial<PageConfig>) => {
       const base = cfg.pages.find((x) => x.id === p.id) ?? newPage();

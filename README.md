@@ -32,7 +32,7 @@ In the app: one tab per page, **Use / Skip / Copy** on every idea, Undo, "Used t
 Settings → *Monthly spending cap*. Every Monid run's real cost and every AI call is logged
 (Settings shows the log). Before a run starts, its estimated cost is checked against what's left this month;
 if it doesn't fit, the run is skipped. Each Monid call also carries a hard `maxCost`.
-Typical cost: about $0.10–0.25 per page per day with 5 competitors + 5 keywords.
+Typical cost per page per day: Monid searches about $0.10–0.25 (5 competitors + 5 keywords) plus AI writing with Opus 5.5 (high reasoning) roughly $0.50–1.20 for 50 ideas.
 
 ## Deployments (Vercel's 100/day limit)
 
@@ -56,7 +56,7 @@ ran today is skipped. "Find ideas now" in the app does the same on demand.
 | `CRON_SECRET` | random string, protects the schedule route |
 | `MONID_API_KEY` | from https://app.monid.ai/access/api-keys |
 | `BLOB_READ_WRITE_TOKEN` | added automatically when the Blob store is connected |
-| `AI_MODEL` (optional) | default `anthropic/claude-sonnet-5.5`, also editable in Settings |
+| `AI_MODEL` (optional) | default `anthropic/claude-opus-5.5` (reasoning: high), both editable in Settings |
 
 AI calls authenticate to the AI Gateway automatically on Vercel (OIDC).
 

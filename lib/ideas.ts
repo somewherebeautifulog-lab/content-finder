@@ -1,6 +1,6 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import type { Idea, Item, OwnPostStat, PageConfig } from "./types";
+import type { Idea, Item, OwnPostStat, PageConfig, Reasoning } from "./types";
 
 const ideaSchema = z.object({
   ideas: z.array(
@@ -26,14 +26,15 @@ export interface WriteResult {
 function costOf(result: { usage?: { inputTokens?: number; outputTokens?: number }; providerMetadata?: unknown }): number {
   const gw = (result.providerMetadata as { gateway?: { cost?: string | number } } | undefined)?.gateway;
   if (gw?.cost !== undefined && !isNaN(Number(gw.cost))) return Number(gw.cost);
-  const inRate = Number(process.env.AI_INPUT_USD_PER_M || 2);
-  const outRate = Number(process.env.AI_OUTPUT_USD_PER_M || 10);
+  const inRate = Number(process.env.AI_INPUT_USD_PER_M || 4);
+  const outRate = Number(process.env.AI_OUTPUT_USD_PER_M || 20);
   return ((result.usage?.inputTokens || 0) * inRate + (result.usage?.outputTokens || 0) * outRate) / 1e6;
 }
 
 /** Writes one batch of ideas. Called in batches so long outputs stay reliable. */
 export async function writeIdeas(args: {
   model: string;
+  reasoning: Reasoning;
   page: PageConfig;
   count: number;
   candidates: Item[];
@@ -68,9 +69,10 @@ ${args.avoid.slice(-150).map((t) => `  • ${t}`).join("\n") || "  (none yet)"}
 
   const result = await generateText({
     model: args.model,
+    reasoning: args.reasoning,
     output: Output.object({ schema: ideaSchema }),
     prompt,
-    maxOutputTokens: 12000,
+    maxOutputTokens: 32000,
   });
   const out = result.output;
   return {
