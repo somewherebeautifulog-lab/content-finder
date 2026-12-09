@@ -34,6 +34,7 @@ export async function startJob(pageId: string, force = false): Promise<string> {
   const cfg = await getConfig();
   const page = cfg.pages.find((p) => p.id === pageId);
   if (!page) return "unknown page";
+  if (!process.env.MONID_API_KEY) return "MONID_API_KEY is missing: add it in Vercel → Project → Settings → Environment Variables";
   const state = await getState(pageId);
 
   if (state.job && state.job.status !== "done" && state.job.status !== "failed") {
