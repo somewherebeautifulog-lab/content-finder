@@ -1,0 +1,410 @@
+import { addSpend, getConfig, getSpend, getState, readJson, writeJson } from "./store";
+import { getRun, isTerminal, runError, startRun, type MonidRun } from "./monid";
+import { fbUrl } from "./sources";
+import type { OwnPostStat, PageConfig } from "./types";
+
+/**
+ * The viral radar: a watch list of Facebook pages that post content like yours. Each page's
+ * "usual" is the median interactions (reactions + comments + shares) of its recent posts;
+ * every new post is graded by how many times its own page's usual it got.
+ * Pages are found from your own best posts: the authors behind posts like yours that did well.
+ */
+
+export interface WatchPage {
+  url: string;
+  name?: string;
+  addedBy: "you" | "auto";
+  /** Median interactions of the page's recent posts. */
+  usual?: number;
+  /** Recent posts seen (newest first), used for the usual. */
+  seen: { id: string; inter: number; at: string }[];
+  lastScan?: string;
+  error?: string;
+}
+
+export interface RadarPost {
+  id: string;
+  url: string;
+  text: string;
+  image?: string;
+  video: boolean;
+  pageUrl: string;
+  pageName: string;
+  postedAt: string;
+  reactions: number;
+  comments: number;
+  shares: number;
+  views: number;
+  inter: number;
+  /** Times the page's usual. */
+  times: number;
+}
+
+interface RadarRun {
+  pageUrl: string;
+  runId?: string;
+  depth: number;
+  done: boolean;
+  error?: string;
+  /** Search runs ("find" jobs): the query. */
+  query?: string;
+}
+
+interface RadarJob {
+  kind: "scan" | "find";
+  id: string;
+  startedAt: string;
+  runs: RadarRun[];
+  costUsd: number;
+  busyUntil?: number;
+  /** "find" then a scan of what was found. */
+  thenScan?: boolean;
+  /** "find": pages added so far. */
+  found?: number;
+}
+
+export interface Radar {
+  watch: WatchPage[];
+  posts: RadarPost[];
+  job?: RadarJob;
+  lastScanAt?: string;
+  lastFindAt?: string;
+  message?: string;
+}
+
+const EMPTY: Radar = { watch: [], posts: [] };
+export const getRadar = (pageId: string) => readJson<Radar>(`pages/${pageId}/radar.json`, { ...EMPTY, watch: [], posts: [] });
+const saveRadar = (pageId: string, r: Radar) => writeJson(`pages/${pageId}/radar.json`, r);
+
+const POSTS_CALL_USD = 0.00188; // ScrapeCreators page posts: ~3 posts a call, with shares
+const SEARCH_CALL_USD = 0.016; // AnyAPI post search: up to 20 posts a call
+const MAX_WATCH = 40;
+const BASELINE = 30; // posts used for a page's usual
+const KEEP_DAYS = 7;
+const FRESH_DAYS = 3; // keep paging while posts are newer than this
+const MIN_AUTHOR_INTER = 300; // a search hit this big makes its page worth watching
+
+const day = 864e5;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const median = (xs: number[]) => {
+  const s = xs.filter((x) => x >= 0).sort((a, b) => a - b);
+  if (!s.length) return 0;
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const norm = (u: string) => fbUrl(u).replace(/\/+$/, "").replace(/^http:/, "https:").replace("://facebook.com", "://www.facebook.com").toLowerCase();
+
+export function grade(times: number): "A+" | "A" | "B" | "C" | "" {
+  return times >= 10 ? "A+" : times >= 4 ? "A" : times >= 2 ? "B" : times >= 0.8 ? "C" : "";
+}
+
+/** Your own posts graded the same way: interactions against your page's usual. */
+export function ownGrades(posts: OwnPostStat[]) {
+  const inter = (p: OwnPostStat) => p.likes + p.comments + p.shares;
+  const usual = median(posts.map(inter)) || 1;
+  const graded = posts
+    .map((p) => ({ ...p, inter: inter(p), times: Math.round((inter(p) / usual) * 10) / 10 }))
+    .sort((a, b) => b.times - a.times);
+  const byType = new Map<string, number[]>();
+  for (const p of graded) {
+    const t = p.mediaType === "video" ? "Video / reel" : p.image ? "Photo" : p.url.includes("/reel/") ? "Video / reel" : "Text / link";
+    byType.set(t, [...(byType.get(t) ?? []), p.times]);
+  }
+  const types = [...byType].map(([type, xs]) => ({ type, posts: xs.length, typical: Math.round(median(xs) * 10) / 10, hits: xs.filter((x) => x >= 2).length }));
+  return { usual: Math.round(usual), graded, types: types.sort((a, b) => b.typical - a.typical) };
+}
+
+// ---------- reading Monid output ----------
+
+type Obj = Record<string, unknown>;
+const n = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : typeof v === "string" ? parseFloat(v) || 0 : 0);
+
+function pagePosts(out: unknown, pageUrl: string): { posts: RadarPost[]; cursor?: string } {
+  const o = (out ?? {}) as Obj;
+  const rows = (Array.isArray(o.posts) ? o.posts : []) as Obj[];
+  const posts: RadarPost[] = [];
+  for (const r of rows) {
+    const id = String(r.id ?? "");
+    const ts = n(r.publishTime);
+    if (!id || !ts) continue;
+    const author = (r.author ?? {}) as Obj;
+    const video = !!(r.videoDetails && Object.keys(r.videoDetails as Obj).length) || String(r.url ?? "").includes("/reel/");
+    const reactions = n(r.reactionCount);
+    const comments = n(r.commentCount);
+    const shares = n(r.share_count);
+    posts.push({
+      id,
+      url: String(r.permalink ?? r.url ?? ""),
+      text: String(r.text ?? "").slice(0, 600),
+      image: (r.image as string) || undefined,
+      video,
+      pageUrl,
+      pageName: String(author.name ?? ""),
+      postedAt: new Date(ts * 1000).toISOString(),
+      reactions,
+      comments,
+      shares,
+      views: n(r.videoViewCount),
+      inter: reactions + comments + shares,
+      times: 0,
+    });
+  }
+  return { posts, cursor: (o.cursor as string) || undefined };
+}
+
+function searchAuthors(out: unknown): { url: string; name: string; inter: number }[] {
+  const items = (((out ?? {}) as Obj).data as Obj | undefined)?.items;
+  if (!Array.isArray(items)) return [];
+  return (items as Obj[])
+    .map((i) => ({
+      url: String(i.authorUrl ?? ""),
+      name: String(i.authorName ?? ""),
+      inter: n(i.reactionCount) + n(i.commentCount) + n(i.shareCount),
+    }))
+    .filter((a) => /facebook\.com\//.test(a.url) && !/\/groups\//.test(a.url));
+}
+
+// ---------- starting runs ----------
+
+function postsRun(pageId: string, jobId: string, pageUrl: string, depth: number, cursor?: string) {
+  return startRun({
+    provider: "scrapecreators",
+    endpoint: "/facebook/profile-posts",
+    input: { queryParams: { url: fbUrl(pageUrl), ...(cursor ? { cursor } : {}) } },
+    maxCost: 0.003,
+    tag: `content-finder-${pageId}`,
+    idempotencyKey: `${jobId}-${norm(pageUrl)}-${depth}`.slice(0, 250),
+  });
+}
+
+async function start(run: RadarRun, launch: () => Promise<MonidRun>) {
+  try {
+    const r = await launch();
+    run.runId = r.runId;
+    if (!r.runId) {
+      run.done = true;
+      run.error = r.message || r.errorCode || "not started";
+    }
+  } catch (e) {
+    run.done = true;
+    run.error = e instanceof Error ? e.message : String(e);
+  }
+}
+
+async function budgetLeft() {
+  const [cfg, spend] = await Promise.all([getConfig(), getSpend()]);
+  return cfg.monthlyCapUsd - spend.totalUsd;
+}
+
+async function loadPage(pageId: string): Promise<PageConfig | undefined> {
+  return (await getConfig()).pages.find((p) => p.id === pageId);
+}
+
+const running = (r: Radar) => !!r.job && Date.now() - Date.parse(r.job.startedAt) < 3 * 3600e3;
+
+// ---------- public actions ----------
+
+export async function addWatch(pageId: string, url: string) {
+  const r = await getRadar(pageId);
+  const u = fbUrl(url.trim());
+  if (!u || r.watch.some((w) => norm(w.url) === norm(u))) return r;
+  r.watch.push({ url: u, addedBy: "you", seen: [] });
+  await saveRadar(pageId, r);
+  return r;
+}
+
+export async function removeWatch(pageId: string, url: string) {
+  const r = await getRadar(pageId);
+  r.watch = r.watch.filter((w) => w.url !== url);
+  r.posts = r.posts.filter((p) => p.pageUrl !== url);
+  await saveRadar(pageId, r);
+  return r;
+}
+
+/** Reads every watched page's newest posts (deeper the first time, to learn its usual). */
+export async function startScan(pageId: string): Promise<string> {
+  if (!process.env.MONID_API_KEY) return "MONID_API_KEY is missing";
+  const r = await getRadar(pageId);
+  if (running(r)) return "The radar is already working";
+  if (!r.watch.length) return "No pages to watch yet: press “Find pages like mine” first, or add a page";
+  const est = r.watch.reduce((s, w) => s + (w.seen.length < BASELINE ? 10 : 3), 0) * POSTS_CALL_USD;
+  if (est > (await budgetLeft())) return `Monthly cap reached: this scan needs about $${est.toFixed(2)}. Raise the cap in Settings.`;
+  const job: RadarJob = { kind: "scan", id: `${pageId}-scan-${Date.now().toString(36)}`, startedAt: new Date().toISOString(), runs: [], costUsd: 0 };
+  job.runs = r.watch.map((w) => ({ pageUrl: w.url, depth: 0, done: false }));
+  await Promise.all(job.runs.map((run) => start(run, () => postsRun(pageId, job.id, run.pageUrl, 0))));
+  r.job = job;
+  r.message = `Reading ${r.watch.length} pages…`;
+  await saveRadar(pageId, r);
+  return r.message;
+}
+
+/** Finds pages that post content like yours: searches the opening words of your best posts. */
+export async function startFind(pageId: string): Promise<string> {
+  if (!process.env.MONID_API_KEY) return "MONID_API_KEY is missing";
+  const page = await loadPage(pageId);
+  if (!page) return "unknown page";
+  const r = await getRadar(pageId);
+  if (running(r)) return "The radar is already working";
+  const state = await getState(pageId);
+  const queries = findQueries(page, state.ownPosts);
+  if (!queries.length) return "Fetch your posts first (My page): the radar looks for pages like your best posts";
+  const est = queries.length * SEARCH_CALL_USD;
+  if (est > (await budgetLeft())) return `Monthly cap reached: this needs about $${est.toFixed(2)}.`;
+  const job: RadarJob = { kind: "find", id: `${pageId}-find-${Date.now().toString(36)}`, startedAt: new Date().toISOString(), runs: [], costUsd: 0, thenScan: true };
+  const end = new Date();
+  const from = new Date(Date.now() - 14 * day);
+  const d = (x: Date) => x.toISOString().slice(0, 10);
+  job.runs = queries.map((q) => ({ pageUrl: "", query: q, depth: 0, done: false }));
+  await Promise.all(
+    job.runs.map((run, i) =>
+      start(run, () =>
+        startRun({
+          provider: "anyapi",
+          endpoint: "/facebook.search_posts",
+          input: { body: { query: run.query, route: "dolphin", limit: 20, startDate: d(from), endDate: d(end), max_cost_usd: 0.02 } },
+          maxCost: 0.021,
+          tag: `content-finder-${pageId}`,
+          idempotencyKey: `${job.id}-${i}`,
+        }),
+      ),
+    ),
+  );
+  r.job = job;
+  r.message = `Looking for pages like yours: ${queries.join(" · ")}`;
+  await saveRadar(pageId, r);
+  return r.message;
+}
+
+/** Search words from your best posts by interactions against your usual (no AI). */
+function findQueries(page: PageConfig, own: OwnPostStat[]): string[] {
+  const STOP = new Set("the a an and or of to in on for is are was were you your my our we i it this that with be at as if so not no do".split(" "));
+  const out: string[] = [];
+  const add = (q: string) => {
+    const t = q.trim().replace(/\s+/g, " ");
+    if (t && !out.some((o) => o.toLowerCase() === t.toLowerCase())) out.push(t);
+  };
+  for (const p of ownGrades(own).graded) {
+    if (out.length >= 6) break;
+    const words = (p.text || "").replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/).filter(Boolean).slice(0, 5);
+    while (words.length && STOP.has(words[words.length - 1].toLowerCase())) words.pop();
+    if (words.length >= 2) add(words.join(" "));
+  }
+  page.keywords.forEach(add);
+  return out.slice(0, 8);
+}
+
+/** Moves the radar's job on for up to `budgetMs`. Called by the page every 15 s and by the schedule. */
+export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<string> {
+  const t0 = Date.now();
+  const r = await getRadar(pageId);
+  const job = r.job;
+  if (!job) return r.message ?? "idle";
+  if (job.busyUntil && job.busyUntil > Date.now()) return r.message ?? "working…";
+  job.busyUntil = Date.now() + budgetMs + 20_000;
+  await saveRadar(pageId, r);
+  const fresh = Date.now() - FRESH_DAYS * day;
+  const byUrl = new Map(r.watch.map((w) => [norm(w.url), w]));
+  const ownUrl = (await loadPage(pageId))?.url;
+  let added = 0;
+
+  while (Date.now() - t0 < budgetMs) {
+    const open = job.runs.filter((x) => !x.done && x.runId);
+    if (!open.length) break;
+    for (const run of open) {
+      let res: MonidRun;
+      try {
+        res = await getRun(run.runId!);
+      } catch {
+        continue;
+      }
+      if (!isTerminal(res)) continue;
+      run.done = true;
+      job.costUsd += res.cost?.value ?? 0;
+      run.error = runError(res);
+      if (run.error) continue;
+      if (job.kind === "find") {
+        // Pages behind posts like yours that did well join the watch list (best first).
+        const hits = searchAuthors(res.output)
+          .filter((a) => a.inter >= MIN_AUTHOR_INTER && (!ownUrl || norm(a.url) !== norm(ownUrl)))
+          .sort((a, b) => b.inter - a.inter);
+        for (const a of hits) {
+          if (r.watch.length >= MAX_WATCH || byUrl.has(norm(a.url))) continue;
+          const w: WatchPage = { url: a.url, name: a.name, addedBy: "auto", seen: [] };
+          r.watch.push(w);
+          byUrl.set(norm(a.url), w);
+          added++;
+        }
+        continue;
+      }
+      const w = byUrl.get(norm(run.pageUrl));
+      if (!w) continue;
+      const { posts, cursor } = pagePosts(res.output, w.url);
+      if (posts[0]?.pageName) w.name = posts[0].pageName;
+      const have = new Set(w.seen.map((s) => s.id));
+      for (const p of posts) {
+        const s = w.seen.find((x) => x.id === p.id);
+        if (s) s.inter = p.inter;
+        else w.seen.push({ id: p.id, inter: p.inter, at: p.postedAt });
+        r.posts = r.posts.filter((x) => x.id !== p.id);
+        if (Date.parse(p.postedAt) > Date.now() - KEEP_DAYS * day) r.posts.push(p);
+      }
+      w.seen.sort((a, b) => b.at.localeCompare(a.at));
+      w.seen = w.seen.slice(0, 40);
+      w.lastScan = new Date().toISOString();
+      const oldest = posts.length ? Math.min(...posts.map((p) => Date.parse(p.postedAt))) : 0;
+      const allKnown = posts.length > 0 && posts.every((p) => have.has(p.id)) && oldest < fresh;
+      const needBaseline = w.seen.length < BASELINE && run.depth < 10;
+      const needFresh = oldest > fresh && run.depth < 6;
+      if (cursor && posts.length && !allKnown && (needBaseline || needFresh)) {
+        const next: RadarRun = { pageUrl: w.url, depth: run.depth + 1, done: false };
+        job.runs.push(next);
+        await start(next, () => postsRun(pageId, job.id, w.url, next.depth, cursor));
+      }
+    }
+    if (job.runs.some((x) => !x.done)) await sleep(3000);
+  }
+
+  if (added) job.found = (job.found ?? 0) + added;
+
+  const left = job.runs.filter((x) => !x.done).length;
+  const tooOld = Date.now() - Date.parse(job.startedAt) > 60 * 6e4;
+  if (left && !tooOld) {
+    job.busyUntil = undefined;
+    r.message = job.kind === "find" ? `Looking for pages like yours: ${left} of ${job.runs.length} searches still running (1-5 min each)` : `Reading pages: ${job.runs.filter((x) => x.done).length} of ${job.runs.length} reads done`;
+    await saveRadar(pageId, r);
+    return r.message;
+  }
+
+  // Done: usuals, grades, cost.
+  await addSpend([{ kind: "monid", usd: job.costUsd, note: `radar ${job.kind}` }]);
+  const failed = job.runs.filter((x) => x.error).length;
+  if (job.kind === "scan") {
+    for (const w of r.watch) {
+      const base = w.seen.slice(0, BASELINE).map((s) => s.inter);
+      w.usual = base.length >= 5 ? Math.max(1, Math.round(median(base))) : undefined;
+      const errs = job.runs.filter((x) => norm(x.pageUrl) === norm(w.url) && x.error);
+      w.error = errs.length && !w.seen.length ? errs[0].error : undefined;
+    }
+    const usual = new Map(r.watch.map((w) => [norm(w.url), w.usual]));
+    r.posts = r.posts
+      .filter((p) => Date.parse(p.postedAt) > Date.now() - KEEP_DAYS * day && usual.has(norm(p.pageUrl)))
+      .map((p) => {
+        const u = usual.get(norm(p.pageUrl));
+        return { ...p, times: u ? Math.round((p.inter / u) * 10) / 10 : 0 };
+      })
+      .sort((a, b) => b.times - a.times);
+    r.lastScanAt = new Date().toISOString();
+    r.message = `Read ${r.watch.length} pages: ${r.posts.filter((p) => p.times >= 2).length} posts at 2× their page's usual or more${failed ? ` (${failed} reads failed)` : ""} · $${job.costUsd.toFixed(3)}`;
+  } else {
+    r.lastFindAt = new Date().toISOString();
+    r.message = `Added ${job.found ?? 0} pages that posted content like yours${failed ? ` (${failed} searches failed)` : ""}`;
+  }
+  const thenScan = job.kind === "find" && job.thenScan && r.watch.length;
+  r.job = undefined;
+  await saveRadar(pageId, r);
+  if (thenScan) return `${r.message}. ${await startScan(pageId)}`;
+  return r.message ?? "done";
+}
+
+/** Saves a fresh radar state. */
+export { saveRadar };

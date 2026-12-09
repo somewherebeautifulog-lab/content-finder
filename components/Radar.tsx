@@ -1,0 +1,190 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { post } from "@/lib/client";
+import type { Radar as RadarData, RadarPost } from "@/lib/radar";
+
+const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : `${Math.round(n)}`);
+const grade = (t: number) => (t >= 10 ? "A+" : t >= 4 ? "A" : t >= 2 ? "B" : t >= 0.8 ? "C" : "");
+const age = (iso: string) => {
+  const h = (Date.now() - Date.parse(iso)) / 36e5;
+  return h < 1 ? "just now" : h < 24 ? `${Math.round(h)}h ago` : `${Math.round(h / 24)}d ago`;
+};
+const short = (u: string) => u.replace(/^https?:\/\/(www\.)?facebook\.com\//i, "");
+
+const GRADES = [
+  { k: "A", label: "4×+ (A, A+)", min: 4 },
+  { k: "B", label: "2×+", min: 2 },
+  { k: "all", label: "All", min: 0 },
+] as const;
+const WINDOWS = [
+  { k: 1, label: "24 h" },
+  { k: 3, label: "3 days" },
+  { k: 7, label: "7 days" },
+] as const;
+
+/** The viral radar: watched pages, their posts graded against each page's usual. */
+export default function Radar({ pageId, radar }: { pageId: string; radar: RadarData }) {
+  const router = useRouter();
+  const [msg, setMsg] = useState(radar.message ?? "");
+  const [busy, setBusy] = useState(false);
+  const [min, setMin] = useState(2);
+  const [days, setDays] = useState(3);
+  const [video, setVideo] = useState<"all" | "video" | "photo">("all");
+  const [url, setUrl] = useState("");
+  const inFlight = useRef(false);
+  const working = !!radar.job;
+
+  async function act(action: string, extra: object = {}) {
+    setBusy(true);
+    const j = await post("/api/run", { pageId, action, ...extra });
+    if (j.message || j.error) setMsg(j.message ?? j.error ?? "");
+    setBusy(false);
+    router.refresh();
+  }
+
+  useEffect(() => {
+    if (!working) return;
+    const tick = async () => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      const j = await post("/api/run", { pageId, action: "radarStep" });
+      if (j.message) setMsg(j.message);
+      inFlight.current = false;
+      router.refresh();
+    };
+    tick();
+    const t = setInterval(tick, 15000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [working]);
+
+  const since = Date.now() - days * 864e5;
+  const shown: RadarPost[] = radar.posts.filter(
+    (p) => p.times >= min && Date.parse(p.postedAt) >= since && (video === "all" || (video === "video") === p.video),
+  );
+  const usual = new Map(radar.watch.map((w) => [w.url, w.usual]));
+
+  return (
+    <>
+      <div className="card">
+        <h3 className="title">Viral radar</h3>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Posts from pages that post content like yours, each compared with <b>its own page&apos;s usual</b> (median reactions + comments +
+          shares of its last 30 posts). 2× = twice what that page normally gets. It reads every page once a day by itself.
+        </p>
+        <div className="btns">
+          <button className={radar.watch.length ? "" : "primary"} disabled={busy || working} onClick={() => act("radarFind")}>
+            Find pages like mine
+          </button>
+          <button className={radar.watch.length ? "primary" : ""} disabled={busy || working || !radar.watch.length} onClick={() => act("radarScan")}>
+            Read pages now
+          </button>
+        </div>
+        {(working || msg) && (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            {working && <span className="spin" />} {msg}
+            {working && " · keep this page open, it updates every 15 seconds"}
+          </p>
+        )}
+        {radar.lastScanAt && !working && <p className="muted" style={{ marginBottom: 0 }}>Last read {new Date(radar.lastScanAt).toLocaleString()}</p>}
+      </div>
+
+      <div className="card">
+        <div className="chips" style={{ marginBottom: 6 }}>
+          {GRADES.map((g) => (
+            <button key={g.k} className={`chip ${min === g.min ? "on" : ""}`} onClick={() => setMin(g.min)}>
+              {g.label}
+            </button>
+          ))}
+        </div>
+        <div className="chips" style={{ marginBottom: 6 }}>
+          {WINDOWS.map((w) => (
+            <button key={w.k} className={`chip ${days === w.k ? "on" : ""}`} onClick={() => setDays(w.k)}>
+              {w.label}
+            </button>
+          ))}
+          {(["all", "photo", "video"] as const).map((v) => (
+            <button key={v} className={`chip ${video === v ? "on" : ""}`} onClick={() => setVideo(v)}>
+              {v === "all" ? "All types" : v === "photo" ? "Photos & text" : "Videos & reels"}
+            </button>
+          ))}
+        </div>
+        {shown.length ? (
+          <table>
+            <tbody>
+              {shown.map((p) => (
+                <tr key={p.id}>
+                  <td style={{ width: 96, verticalAlign: "top" }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {p.image && <img className="thumb big" src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+                  </td>
+                  <td style={{ verticalAlign: "top" }}>
+                    <div>
+                      <span className={`grade g${grade(p.times).replace("+", "p")}`}>{grade(p.times) || "–"}</span> <b>×{p.times}</b>{" "}
+                      <span className="muted">its usual</span> · <b>{p.pageName || short(p.pageUrl)}</b>
+                      {p.video && <span className="muted"> · video</span>}
+                    </div>
+                    <a href={p.url} target="_blank" rel="noreferrer">
+                      {(p.text || "(no text)").slice(0, 160)}
+                    </a>
+                    <div className="muted">
+                      {fmt(p.inter)} interactions (usual {fmt(usual.get(p.pageUrl) ?? 0)}) · {fmt(p.shares)} shares · {fmt(p.reactions)} reactions ·{" "}
+                      {fmt(p.comments)} comments{p.views ? ` · ${fmt(p.views)} views` : ""} · {age(p.postedAt)}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted" style={{ margin: 0 }}>
+            {radar.posts.length ? "Nothing at this level in this time window. Try “2×+” or “7 days”." : "No posts yet."}
+          </p>
+        )}
+      </div>
+
+      <details className="card">
+        <summary>
+          <b>Pages on your radar ({radar.watch.length})</b>
+        </summary>
+        <p className="muted">Found from your own best posts. Remove any that don&apos;t fit, or add a page you know.</p>
+        <div className="row" style={{ gap: 6, marginBottom: 8 }}>
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="facebook.com/somepage" style={{ flex: 1 }} />
+          <button
+            className="small"
+            disabled={!url.trim() || busy}
+            onClick={async () => {
+              await act("radarAdd", { url });
+              setUrl("");
+            }}
+          >
+            Add
+          </button>
+        </div>
+        <table>
+          <tbody>
+            {radar.watch.map((w) => (
+              <tr key={w.url}>
+                <td>
+                  <a href={w.url} target="_blank" rel="noreferrer">{w.name || short(w.url)}</a>
+                  <div className="muted">
+                    {w.usual ? `usual ${fmt(w.usual)} interactions` : w.seen.length ? "learning its usual…" : "not read yet"}
+                    {w.error && ` · couldn't read: ${w.error}`}
+                    {w.addedBy === "you" && " · added by you"}
+                  </div>
+                </td>
+                <td style={{ width: 40 }}>
+                  <button className="small" disabled={busy} onClick={() => act("radarRemove", { url: w.url })} title="Remove">
+                    ×
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </>
+  );
+}

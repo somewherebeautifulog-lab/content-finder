@@ -5,9 +5,11 @@ import Competitors from "@/components/Competitors";
 import IdeaCard from "@/components/IdeaCard";
 import JobBar from "@/components/JobBar";
 import PageLink from "@/components/PageLink";
+import Radar from "@/components/Radar";
 import Review from "@/components/Review";
 import SearchPlan from "@/components/SearchPlan";
-import { getCandidates, getConfig, getIdeas, getSpend, getState, getViral } from "@/lib/store";
+import { getCandidates, getConfig, getIdeas, getSpend, getState } from "@/lib/store";
+import { getRadar, ownGrades } from "@/lib/radar";
 import { walletBalance } from "@/lib/monid";
 import type { GroupStat } from "@/lib/types";
 
@@ -86,11 +88,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
     );
   }
 
-  const [ideas, state, candidates, viral] = await Promise.all([getIdeas(page.id), getState(page.id), getCandidates(page.id), getViral(page.id)]);
+  const [ideas, state, candidates, radar] = await Promise.all([getIdeas(page.id), getState(page.id), getCandidates(page.id), getRadar(page.id)]);
+  const mine = ownGrades(state.ownPosts);
   const a = state.analysis;
   const running = !!state.job && (state.job.status === "collecting" || state.job.status === "writing");
   const review = !!state.reviewReadyAt && candidates.length > 0;
-  const fallback: View = !a ? (viral.length ? "viral" : "analysis") : review ? "found" : ideas.some((i) => i.status === "new") ? "ideas" : "topics";
+  const fallback: View = radar.watch.length ? "viral" : "analysis";
   const view: View = VIEWS.includes(sp.view as View) ? (sp.view as View) : fallback;
 
   const newIdeas = ideas.filter((i) => i.status === "new");
@@ -109,13 +112,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
         : "Fetching your latest 50 posts…"
       : `Searching: ${state.job?.runs.filter((r) => r.done).length ?? 0} of ${state.job?.runs.length ?? 0} searches done`;
 
-  const steps: { v: View; n: number; name: string; done: boolean }[] = [
+  const allSteps: { v: View; n: number; name: string; done: boolean }[] = [
     { v: "analysis", n: 1, name: "My page", done: !!a },
-    { v: "viral", n: 0, name: `Viral this week${viral.length ? ` (${viral.length})` : ""}`, done: false },
+    { v: "viral", n: 0, name: `Viral radar${radar.posts.length ? ` (${radar.posts.filter((p) => p.times >= 2).length})` : ""}`, done: false },
     { v: "topics", n: 2, name: "Topics", done: review || newIdeas.length > 0 },
     { v: "found", n: 3, name: `Found${review ? ` (${candidates.length})` : ""}`, done: false },
     { v: "ideas", n: 4, name: `Ideas (${newIdeas.length})`, done: false },
   ];
+  // Simple mode: only your page and the viral radar.
+  const steps = allSteps.filter((s) => s.v === "analysis" || s.v === "viral").map((s) => ({ ...s, n: s.v === "analysis" ? 1 : 2 }));
 
   return (
     <>
@@ -142,7 +147,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
         <nav className="steps">
           {steps.map((s) => (
             <Link key={s.v} href={href(s.v)} className={`step ${view === s.v ? "on" : ""} ${s.done ? "done" : ""}`}>
-              <b>{s.done ? "✓" : s.n ? `Step ${s.n}` : "Simple"}</b>
+              <b>{`Step ${s.n}`}</b>
               {s.name}
             </Link>
           ))}
@@ -170,18 +175,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
                 busyText="Starting…"
                 className={state.ownPosts.length ? "" : "primary"}
               />
-              <ActionButton
-                pageId={page.id}
-                action="analyze"
-                disabled={running || !page.url}
-                label={a ? "Analyze again" : "Analyze my page"}
-                confirm="Fetch your latest 50 posts and analyze them with AI? (about $0.50)"
-                busyText="Fetching your latest 50 posts… this takes 1-3 minutes, keep this page open."
-                className=""
-              />
               <p className="muted" style={{ marginBottom: 0 }}>
-                Reads your latest 50 public posts, finds the viral ones by share ratio and explains what type of content works.
-                {a && ` Last analyzed ${new Date(a.at).toLocaleDateString()}. It re-runs by itself every 7 days.`}
+                Reads your latest 50 public posts and shows which ones did best against your page&apos;s usual. Then open{" "}
+                <Link href={href("viral")}>Viral radar</Link> to find viral posts like yours.
               </p>
             </div>
 
@@ -210,93 +206,62 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
               </>
             )}
             {state.ownPosts.length > 0 && (
-              <div className="card">
-                <h3 className="title">Your posts, by share ratio ({state.ownPosts.length})</h3>
-                <p className="muted" style={{ marginTop: 0 }}>
-                  Share ratio = shares ÷ (likes + comments). <span className="badge">VIRAL</span> = at least 2× your median shares and a
-                  top-quarter share ratio.
-                  {state.ownFetchedAt && ` Fetched ${new Date(state.ownFetchedAt).toLocaleString()}.`}
-                  {!a && " The AI analysis hasn't run yet (it needs the AI key)."}
-                </p>
-                <table>
-                  <tbody>
-                    {state.ownPosts.map((p) => (
-                      <tr key={p.id}>
-                        <td style={{ width: 60 }}>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          {p.image && <img className="thumb" src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-                        </td>
-                        <td>
-                          <a href={p.url} target="_blank" rel="noreferrer">{(p.text || "(image only)").slice(0, 90)}</a>{" "}
-                          {p.viral && <span className="badge">VIRAL</span>}
-                          <div className="muted">
-                            {p.shares} shares · {p.likes} likes · {p.comments} comments · ratio {p.shareRatio}
-                            {p.contentType && ` · ${p.contentType} · ${p.topic} · ${p.format}`}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div className="card">
+                  <h3 className="title">What works on your page</h3>
+                  <p className="muted" style={{ marginTop: 0 }}>
+                    Your usual post gets <b>{mine.usual}</b> interactions (reactions + comments + shares, middle of your last {state.ownPosts.length}).
+                    Each post below is compared with that, the same way the radar grades other pages.
+                    {state.ownFetchedAt && ` Fetched ${new Date(state.ownFetchedAt).toLocaleString()}.`}
+                  </p>
+                  <table>
+                    <thead>
+                      <tr><th>Post type</th><th>Posts</th><th>Typical</th><th>2×+ hits</th></tr>
+                    </thead>
+                    <tbody>
+                      {mine.types.map((t) => (
+                        <tr key={t.type}>
+                          <td>{t.type}</td>
+                          <td>{t.posts}</td>
+                          <td className={`lift ${t.typical >= 1.2 ? "up" : t.typical <= 0.8 ? "down" : ""}`}>×{t.typical}</td>
+                          <td>{t.hits}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="card">
+                  <h3 className="title">Your posts, best first ({state.ownPosts.length})</h3>
+                  <table>
+                    <tbody>
+                      {mine.graded.map((p) => (
+                        <tr key={p.id}>
+                          <td style={{ width: 96, verticalAlign: "top" }}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            {p.image && <img className="thumb big" src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+                          </td>
+                          <td style={{ verticalAlign: "top" }}>
+                            <div>
+                              <b>×{p.times}</b> <span className="muted">your usual</span>
+                              {p.times >= 2 && <> <span className="badge">HIT</span></>}
+                            </div>
+                            <a href={p.url} target="_blank" rel="noreferrer">{(p.text || "(image only)").slice(0, 140)}</a>
+                            <div className="muted">
+                              {p.inter} interactions · {p.shares} shares · {p.likes} reactions · {p.comments} comments
+                              {p.postedAt && ` · ${new Date(p.postedAt).toLocaleDateString()}`}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </>
         )}
 
-        {view === "viral" && (
-          <>
-            <div className="card">
-              <h3 className="title">Viral on Facebook this week</h3>
-              <p className="muted" style={{ marginTop: 0 }}>
-                Searches Facebook for posts from the last 7 days and lists the most shared first. No AI and nothing to choose: the searches
-                use the opening words of your viral posts, so it finds content like yours. About $0.11 a run.
-              </p>
-              <ActionButton
-                pageId={page.id}
-                action="viral"
-                disabled={running}
-                label={viral.length ? "Search again" : "Find viral posts"}
-                busyText="Starting the searches…"
-              />
-              {state.viralAt && (
-                <p className="muted" style={{ marginBottom: 0 }}>
-                  Last search {new Date(state.viralAt).toLocaleString()}
-                  {state.viralQueries?.length ? `: ${state.viralQueries.join(" · ")}` : ""}
-                </p>
-              )}
-            </div>
-            {viral.length > 0 && (
-              <div className="card">
-                <table>
-                  <tbody>
-                    {viral.map((p, n) => {
-                      const ratio = Math.round((p.shares / Math.max(1, p.likes + p.comments)) * 100) / 100;
-                      return (
-                        <tr key={p.key}>
-                          <td style={{ width: 60 }}>
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            {p.image && <img className="thumb" src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-                          </td>
-                          <td>
-                            <span className="muted">{n + 1}.</span>{" "}
-                            <a href={p.url} target="_blank" rel="noreferrer">{(p.text || "(image only)").slice(0, 140)}</a>{" "}
-                            {ratio >= 0.2 && p.shares >= 20 && <span className="badge">HIGH SHARES</span>}
-                            <div className="muted">
-                              <b>{p.shares} shares</b> · {p.likes} reactions · {p.comments} comments · ratio {ratio}
-                              {p.author && ` · ${p.author}`}
-                              {p.postedAt && ` · ${new Date(p.postedAt).toLocaleDateString()}`}
-                              {p.query && ` · search “${p.query}”`}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </>
-        )}
+        {view === "viral" && <Radar pageId={page.id} radar={radar} />}
 
         {view === "topics" && (
           <>

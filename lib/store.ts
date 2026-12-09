@@ -6,7 +6,7 @@ import type { AppConfig, Candidate, Idea, Item, MonthSpend, PageConfig, PageStat
  * Data changes never touch git, so they never trigger a deployment.
  */
 
-async function readJson<T>(path: string, fallback: T): Promise<T> {
+export async function readJson<T>(path: string, fallback: T): Promise<T> {
   try {
     const res = await get(path, { access: "private", useCache: false });
     if (!res || !res.stream) return fallback;
@@ -18,7 +18,7 @@ async function readJson<T>(path: string, fallback: T): Promise<T> {
   }
 }
 
-async function writeJson(path: string, value: unknown): Promise<void> {
+export async function writeJson(path: string, value: unknown): Promise<void> {
   await put(path, JSON.stringify(value), {
     access: "private",
     addRandomSuffix: false,

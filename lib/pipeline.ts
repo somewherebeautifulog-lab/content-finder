@@ -5,6 +5,7 @@ import { analyzeOwn, rankItems } from "./score";
 import { DupChecker } from "./dedupe";
 import { writeIdeas } from "./ideas";
 import { analyzePage } from "./analysis";
+import { getRadar, startScan, stepRadar } from "./radar";
 import type { Candidate, Idea, Item, Job, LastJob, PageConfig, PageState, RunRef } from "./types";
 
 // Opus 5.5 with high reasoning: ~15 ideas per call keeps each call well under the 300 s function limit.
@@ -210,6 +211,9 @@ async function stepOwn(page: PageConfig, pageId: string, budgetMs: number): Prom
   const state = await getState(pageId);
   const job = state.job;
   if (!job || job.kind !== "own" || job.status !== "collecting") return "nothing to collect";
+  if (job.busyUntil && job.busyUntil > Date.now()) return "Still reading your page…";
+  job.busyUntil = Date.now() + budgetMs + 20_000;
+  await saveState(pageId, state);
   let note = "";
   while (Date.now() - t0 < budgetMs) {
     const cur = job.runs[job.runs.length - 1];
@@ -249,6 +253,7 @@ async function stepOwn(page: PageConfig, pageId: string, budgetMs: number): Prom
       job.message = all.length ? `Got ${all.length} of your posts` : `No posts came back: ${job.runs.find((x) => x.error)?.error ?? "empty"}`;
       finish(state, "own", job.status, job.message, cost, job.id);
       job.runs = job.runs.map((x) => ({ ...x, items: [] }));
+      job.busyUntil = undefined;
       state.job = job;
       await saveState(pageId, state);
       return job.message;
@@ -260,6 +265,7 @@ async function stepOwn(page: PageConfig, pageId: string, budgetMs: number): Prom
     note = `${all.length} posts so far`;
     await saveState(pageId, state);
   }
+  job.busyUntil = undefined;
   await saveState(pageId, state);
   return `Still reading your page: ${note || "waiting for Monid"}`;
 }
@@ -559,6 +565,11 @@ export { findPages } from "./sources";
 export async function tick(): Promise<Record<string, string>> {
   const cfg = await getConfig();
   const out: Record<string, string> = {};
+  for (const p of cfg.pages) {
+    const r = await getRadar(p.id);
+    if (r.job) out[`${p.name} radar`] = await stepRadar(p.id, 200_000);
+    else if (r.watch.length && (!r.lastScanAt || Date.now() - Date.parse(r.lastScanAt) > 20 * 36e5)) out[`${p.name} radar`] = await startScan(p.id);
+  }
   const today = new Date().toISOString().slice(0, 10);
   let analyzed = false; // fetching posts takes ~1-3 min: one page per schedule run
   for (const p of cfg.pages) {

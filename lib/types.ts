@@ -141,6 +141,8 @@ export interface Job {
   cursor?: string;
   route?: string;
   calls?: number;
+  /** Set while one request is moving the job on, so two don't overlap. */
+  busyUntil?: number;
   status: "collecting" | "writing" | "done" | "failed";
   runs: RunRef[];
   message?: string;
