@@ -6,7 +6,7 @@ import { STARTER_PAGES, addWatch, clearAuto, dismissSuggestions, removeWatch, st
 
 export const maxDuration = 300;
 
-type Body = { pageId: string; url?: string; action: "pinSearch" | "pinClear" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string };
+type Body = { pageId: string; url?: string; action: "pinSearch" | "pinClear" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string };
 
 /** Every step the app can start by hand. */
 export async function POST(request: Request) {
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     case "analyze":
       return NextResponse.json({ message: await startAnalysis(b.pageId) });
     case "pinSearch":
-      return NextResponse.json({ message: await searchPins(b.pageId, b.queries) });
+      return NextResponse.json({ message: await searchPins(b.pageId, b.queries, b.only) });
     case "pinClear":
       await clearPins(b.pageId);
       return NextResponse.json({ message: "Cleared" });

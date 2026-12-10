@@ -1,0 +1,149 @@
+/** Pinterest keyword groups and parser (no server imports, safe for the browser). */
+
+/**
+ * Keyword groups built from the page's top 100 posts (Jul–Dec 2026, Meta export),
+ * one group per angle that went viral. Lines starting with # name a group;
+ * the numbers in brackets are the post's rank in that top 100.
+ */
+export const DEFAULT_PIN_TEXT = `# Childhood nostalgia (#1 streetlights, #7 Sundays, #40 1960s wedding, #80 neighbors)
+home before the streetlights came on
+growing up in the 70s memories
+things only boomers remember
+70s childhood memories
+old fashioned sunday
+how sundays used to be
+1960s wedding memories
+church basement wedding reception
+neighbors used to help each other
+back in my day quotes
+
+# Manners & etiquette (#2 manners, #15 good guests, #43 1800s rules, #52 house rules)
+manners every kid should know by 13
+old fashioned manners
+vintage etiquette rules
+manners from the 1800s
+thanksgiving guest etiquette
+how to be a good house guest
+unwritten family house rules
+
+# Grandma rules & folk superstitions (#30 grandma rules, #29 red string, #73 herbs)
+grandma superstitions
+old wives tales
+southern superstitions money
+grandma sayings and wisdom
+red string ankle meaning
+folk traditions for luck
+cleansing a room with dried herbs
+
+# Nature folklore & backyard (#3 wooly bear, #4 orb weaver, #6 deer, #58 pigeons, #70 guinea fowl)
+woolly bear caterpillar winter forecast
+weather folklore signs of hard winter
+orb weaver spider facts
+spiders are good for your garden
+deer crossing season safety
+backyard wildlife facts
+pigeon facts
+guinea fowl tick control
+ducks in the garden pest control
+backyard chickens tips
+
+# What kids notice / parenting (#5, #17, #20, #26, #49, #68, #89)
+what children notice about their parents
+things kids remember about parents
+old school parenting
+life skills kids should learn by 13
+after school restraint collapse
+what to teach kids if lost in a store
+grandparents and grandchildren bond
+corny jokes for grandkids
+
+# Aging parents & mothers (#9, #10, #28, #39, #41, #48, #31 dads)
+aging parents quotes
+when parents become your children
+caring for an elderly parent
+things mothers say that mean i love you
+strong mother quotes
+mom waiting up for you
+dad advice quotes
+record family stories questions for parents
+
+# Inner peace & letting go (#8, #11, #13, #33, #51, #69, #84, #85)
+circle of control
+stop carrying what is not yours
+quiet detachment quotes
+leaf branch root people
+not everyone deserves a seat at your table
+anger is grief
+people pleasing childhood survival
+life does not follow a timeline
+which hard will you choose
+what good people do quietly
+
+# Healthy aging habits (#14, #23, #36, #38, #54, #95)
+small habits for a longer life
+walking benefits for seniors
+breathing techniques for anxiety
+how to lower cortisol naturally
+stages of sleep explained
+body signals you ignore
+habits of happy people
+morning affirmations for women
+
+# Old-fashioned home & kitchen (#45, #46, #56, #60, #64, #82, #86, #87, #90, #97)
+white vinegar cleaning hacks
+old fashioned cleaning recipes
+homemade chocolate milk mix
+egg freshness float test
+types of onions and how to use them
+old fashioned leftover meal plan
+ways to lower electric bill in winter
+bathroom cleaning hacks
+habits of organized homes
+take your shoes off at the door
+simplify life decision fatigue
+
+# Paperwork & preparedness (#25, #35, #94, #99)
+important documents binder family
+things to do before you turn 65
+emergency go bag checklist
+packing tips for seniors
+
+# Cats & dogs (#22, #42, #55, #61, #67, #71, #76, #78)
+cat facts you did not know
+what cats teach us about life
+indoor vs outdoor cats
+houseplants toxic to cats
+smells cats hate
+signs your dog loves you
+indoor games for dogs rainy day
+cats vs dogs love
+
+# Seasons & holidays (#34, #63, #77, #79)
+cozy winter evenings dark at 5
+thanksgiving boomers vs millennials
+holiday stress boundaries
+halloween jokes for kids
+`;
+
+/** Keywords with the group they sit under. Commas also split keywords. */
+export function parseText(text: string): { query: string; group: string }[] {
+  const out: { query: string; group: string }[] = [];
+  const seen = new Set<string>();
+  let group = "";
+  for (const line of text.split("\n")) {
+    const t = line.trim();
+    if (!t) continue;
+    if (t.startsWith("#")) {
+      group = t.replace(/^#+\s*/, "").replace(/\s*\(.*$/, "");
+      continue;
+    }
+    for (const part of t.split(",")) {
+      const q = part.trim().toLowerCase();
+      if (q && !seen.has(q)) {
+        seen.add(q);
+        out.push({ query: q, group });
+      }
+    }
+  }
+  return out;
+}
