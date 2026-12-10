@@ -100,7 +100,10 @@ const SEARCH_CALL_USD = 0.016; // AnyAPI post search: up to 20 posts a call
 const MAX_WATCH = 40;
 const BASELINE = 30; // posts used for a page's usual
 const KEEP_DAYS = 7;
-const FRESH_DAYS = 3; // keep paging while posts are newer than this
+const FRESH_DAYS = 7; // keep paging until posts are older than this (the whole window the radar shows)
+const REFRESH_DAYS = 2; // re-read known posts this young, so their numbers stay current
+const MAX_READS = 25; // per page per scan: about 75 posts
+const SEEN_KEEP = 150; // posts remembered per page
 const MIN_AUTHOR_INTER = 1000; // a search hit this big makes its page worth suggesting
 const FIND_LOCATION = "United States";
 
@@ -306,7 +309,7 @@ export async function startScan(pageId: string): Promise<string> {
   const r = await getRadar(pageId);
   if (running(r)) return "The radar is already working";
   if (!r.watch.length) return "No pages to watch yet: press “Find pages like mine” first, or add a page";
-  const est = r.watch.reduce((s, w) => s + (w.seen.length < BASELINE ? 10 : 3), 0) * POSTS_CALL_USD;
+  const est = r.watch.reduce((s, w) => s + (w.seen.length < BASELINE ? 12 : 8), 0) * POSTS_CALL_USD;
   if (est > (await budgetLeft())) return `Monthly cap reached: this scan needs about $${est.toFixed(2)}. Raise the cap in Settings.`;
   const job: RadarJob = { kind: "scan", id: `${pageId}-scan-${Date.now().toString(36)}`, startedAt: new Date().toISOString(), runs: [], costUsd: 0 };
   job.runs = r.watch.map((w) => ({ pageUrl: w.url, depth: 0, done: false }));
@@ -383,6 +386,7 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
   job.busyUntil = Date.now() + budgetMs + 20_000;
   await saveRadar(pageId, r);
   const fresh = Date.now() - FRESH_DAYS * day;
+  const refresh = Date.now() - REFRESH_DAYS * day;
   const byUrl = new Map(r.watch.map((w) => [norm(w.url), w]));
   const ownUrl = (await loadPage(pageId))?.url;
   let added = 0;
@@ -431,12 +435,13 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
         if (Date.parse(p.postedAt) > Date.now() - KEEP_DAYS * day) r.posts.push(p);
       }
       w.seen.sort((a, b) => b.at.localeCompare(a.at));
-      w.seen = w.seen.slice(0, 40);
+      w.seen = w.seen.slice(0, SEEN_KEEP);
       w.lastScan = new Date().toISOString();
       const oldest = posts.length ? Math.min(...posts.map((p) => Date.parse(p.postedAt))) : 0;
-      const allKnown = posts.length > 0 && posts.every((p) => have.has(p.id)) && oldest < fresh;
-      const needBaseline = w.seen.length < BASELINE && run.depth < 10;
-      const needFresh = oldest > fresh && run.depth < 6;
+      // Already-read posts older than 2 days: the rest of the window was read on an earlier scan.
+      const allKnown = posts.length > 0 && posts.every((p) => have.has(p.id)) && oldest < refresh;
+      const needBaseline = w.seen.length < BASELINE && run.depth < MAX_READS;
+      const needFresh = oldest > fresh && run.depth < MAX_READS;
       if (cursor && posts.length && !allKnown && (needBaseline || needFresh)) {
         const next: RadarRun = { pageUrl: w.url, depth: run.depth + 1, done: false };
         job.runs.push(next);
