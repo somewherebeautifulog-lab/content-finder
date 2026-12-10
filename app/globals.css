@@ -128,3 +128,11 @@ tr.usedrow img { opacity: .55; }
 .usedstamp { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-12deg); background: #dc2626; color: #fff; font-weight: 800; font-size: 13px; letter-spacing: 1px; padding: 2px 8px; border-radius: 5px; }
 .usedstamp.static { position: static; transform: none; display: inline-block; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--accent, #2563eb); font-weight: 600; cursor: pointer; flex: none; display: inline; }
+
+/* Make post */
+.makepost { margin-top: 8px; display: grid; gap: 6px; }
+.makepost input { width: 100%; }
+.draft { border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px; margin: 8px 0; background: #fff; }
+.drafttext { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 13px; line-height: 1.45; background: #f9fafb; border-radius: 8px; padding: 10px; margin: 8px 0; max-height: 520px; overflow: auto; }
+.draftlist { margin: 4px 0 6px; padding-left: 18px; font-size: 13px; }
+.pin:has(.makepost) { grid-column: 1 / -1; }

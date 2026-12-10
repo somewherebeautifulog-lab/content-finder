@@ -1,17 +1,34 @@
 import { NextResponse } from "next/server";
 import { collectJob, fetchOwnOnly, findPages, startViral, previewSearch, startAnalysis, startSearch, writeFromSelected } from "@/lib/pipeline";
 import { addSpend } from "@/lib/store";
-import { clearPins, markPin, searchPins } from "@/lib/pinterest";
-import { STARTER_PAGES, addWatch, markRadarPost, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
+import { clearPins, getPinterest, markPin, searchPins } from "@/lib/pinterest";
+import { deleteDraft, makePost, type Target } from "@/lib/postWriter";
+import { STARTER_PAGES, getRadar, addWatch, markRadarPost, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
 
 export const maxDuration = 300;
 
-type Body = { pageId: string; url?: string; action: "pinSearch" | "pinClear" | "pinUse" | "radarUse" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; id?: string; used?: boolean };
+type Body = { pageId: string; url?: string; action: "makePost" | "draftDelete" | "pinSearch" | "pinClear" | "pinUse" | "radarUse" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; id?: string; used?: boolean; target?: string; kind?: "radar" | "pin"; note?: string };
 
 /** Every step the app can start by hand. */
 export async function POST(request: Request) {
   const b = (await request.json()) as Body;
   switch (b.action) {
+    case "makePost": {
+      const id = b.id ?? "";
+      let source;
+      if (b.kind === "pin") {
+        const p = (await getPinterest(b.pageId)).items.find((x) => x.id === id);
+        if (p) source = { kind: "pin" as const, id, url: p.link || p.boardUrl || p.url, image: p.image, text: [p.title, p.text].filter(Boolean).join("\n") };
+      } else {
+        const p = (await getRadar(b.pageId)).posts.find((x) => x.id === id);
+        if (p) source = { kind: "radar" as const, id, url: p.url, image: p.image, text: p.text };
+      }
+      if (!source) return NextResponse.json({ error: "That post is no longer in the list" });
+      return NextResponse.json(await makePost(b.pageId, (b.target ?? "HIM") as Target, source, b.note?.slice(0, 500)));
+    }
+    case "draftDelete":
+      await deleteDraft(b.pageId, b.id ?? "");
+      return NextResponse.json({ ok: true });
     case "analyze":
       return NextResponse.json({ message: await startAnalysis(b.pageId) });
     case "pinSearch":

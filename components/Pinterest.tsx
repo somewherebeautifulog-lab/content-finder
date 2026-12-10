@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { post } from "@/lib/client";
 import { COPY_BLOCKED, copyImage, proxied } from "@/lib/clientCopy";
 import { DEFAULT_PIN_TEXT, parseText } from "@/lib/pinKeywords";
+import MakePost from "./MakePost";
 import type { PinItem, PinterestState } from "@/lib/pinterest";
 
 const COST = 0.0035;
@@ -100,6 +101,7 @@ function PinCard({ p, rank, pageId }: { p: PinItem; rank: number; pageId: string
           )}
           {label && <button onClick={onCopyText}>Copy text</button>}
         </div>
+        <MakePost pageId={pageId} kind="pin" id={p.id} />
         {note && <div className="muted" style={{ fontSize: 12 }}>{note}</div>}
         {used && (
           <div className="pinusedrow">

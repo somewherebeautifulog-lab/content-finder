@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { post } from "@/lib/client";
 import { COPY_BLOCKED, copyImage, proxied } from "@/lib/clientCopy";
+import MakePost from "./MakePost";
 import type { Radar as RadarData, RadarPost } from "@/lib/radar";
 
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : `${Math.round(n)}`);
@@ -104,6 +105,7 @@ function RadarRow({ p, pageId, usual, usedAt }: { p: RadarPost; pageId: string; 
           <a className="btn" href={p.url} target="_blank" rel="noreferrer">Open post</a>
           {!used && <button onClick={() => markUsed()}>Mark used</button>}
         </div>
+        <MakePost pageId={pageId} kind="radar" id={p.id} />
         {note && <div className="muted" style={{ fontSize: 12 }}>{note}</div>}
         {used && (
           <div className="pinusedrow">
