@@ -21,6 +21,11 @@ export interface PinItem {
   postedAt?: string;
   author: string;
   board?: string;
+  /** Real Pinterest links (the pin url from the data source does not open). */
+  boardUrl?: string;
+  authorUrl?: string;
+  /** All images of a carousel pin. */
+  images?: string[];
   link?: string;
   video: boolean;
   query: string;
@@ -69,7 +74,7 @@ function parse(run: MonidRun, query: string, group: string): PinItem[] {
         id,
         url: str(r.url),
         title: str(r.title),
-        text: str(r.text) || str(r.alt_text),
+        text: str(r.text) || str(r.alt_text) || str(r.link_title),
         image: str(r.image_url),
         saves,
         likes,
@@ -78,6 +83,9 @@ function parse(run: MonidRun, query: string, group: string): PinItem[] {
         postedAt: str(r.posted_at) || undefined,
         author: str(r.author_name) || str(r.author_username),
         board: str(r.board_name) || undefined,
+        boardUrl: str(r.board_url) || undefined,
+        authorUrl: str(r.author_url) || undefined,
+        images: Array.isArray(r.image_urls) && r.image_urls.length > 1 ? (r.image_urls as unknown[]).map(str).filter(Boolean) : undefined,
         link: str(r.external_link) || undefined,
         video: /video/i.test(str(r.media_type)),
         query,

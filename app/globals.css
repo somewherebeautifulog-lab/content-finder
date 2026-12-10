@@ -100,3 +100,16 @@ a.btn { display: block; }
 .grade.gA { background: #16a34a; color: #fff; }
 .grade.gB { background: #dcfce7; color: #166534; }
 details.card summary { cursor: pointer; }
+
+/* Pinterest results: image cards, 2 across on a phone. */
+.pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.pin { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); display: flex; flex-direction: column; }
+.pinimg { position: relative; display: block; background: var(--line); }
+.pinimg img { width: 100%; height: auto; display: block; max-height: 520px; object-fit: cover; }
+.pinrank, .pincount { position: absolute; top: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 7px; border-radius: 10px; }
+.pinrank { left: 6px; }
+.pincount { right: 6px; }
+.pinbody { padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.pintext { overflow-wrap: anywhere; font-size: 13px; }
+.pinrow { display: flex; gap: 6px; flex-wrap: wrap; }
+.pinrow button, .pinrow a.btn { display: inline-block; flex: 1 1 auto; padding: 6px 8px; font-size: 13px; text-align: center; }

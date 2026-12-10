@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { post } from "@/lib/client";
 import { DEFAULT_PIN_TEXT, parseText } from "@/lib/pinKeywords";
-import type { PinterestState } from "@/lib/pinterest";
+import type { PinItem, PinterestState } from "@/lib/pinterest";
 
 const COST = 0.0035;
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : `${Math.round(n)}`);
@@ -20,6 +20,108 @@ const MINS = [
   { k: 100, label: "100+" },
   { k: 0, label: "All" },
 ] as const;
+
+const proxied = (src: string, dl = false) => `/api/img?u=${encodeURIComponent(src)}${dl ? "&dl=1" : ""}`;
+
+/** Copies an image as PNG (the one type every browser's clipboard takes). */
+async function copyImage(src: string) {
+  const png = (async () => {
+    const blob = await (await fetch(proxied(src))).blob();
+    if (blob.type === "image/png") return blob;
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement("canvas");
+    c.width = bmp.width;
+    c.height = bmp.height;
+    c.getContext("2d")!.drawImage(bmp, 0, 0);
+    return await new Promise<Blob>((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error("convert failed"))), "image/png"));
+  })();
+  // Safari wants the ClipboardItem made right away, with the image still loading.
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+}
+
+function PinCard({ p, rank }: { p: PinItem; rank: number }) {
+  const images = p.images?.length ? p.images : p.image ? [p.image] : [];
+  const [idx, setIdx] = useState(0);
+  const [note, setNote] = useState("");
+  const src = images[idx] ?? "";
+  const label = (p.title || p.text || "").trim();
+  const search = `https://www.pinterest.com/search/pins/?q=${encodeURIComponent(label.slice(0, 80) || p.query)}`;
+
+  async function onCopy() {
+    setNote("Copying…");
+    try {
+      await copyImage(src);
+      setNote("Image copied ✓");
+    } catch {
+      setNote("Your browser blocked copying: tap Download, or press and hold the image to copy it.");
+    }
+  }
+  async function onCopyText() {
+    try {
+      await navigator.clipboard.writeText([p.title, p.text].filter(Boolean).join("\n\n"));
+      setNote("Text copied ✓");
+    } catch {
+      setNote("Could not copy the text.");
+    }
+  }
+
+  return (
+    <div className="pin">
+      {src && (
+        <a href={proxied(src)} target="_blank" rel="noreferrer" className="pinimg">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt={label.slice(0, 120)} loading="lazy" referrerPolicy="no-referrer" />
+          <span className="pinrank">#{rank}</span>
+          {images.length > 1 && <span className="pincount">{idx + 1}/{images.length}</span>}
+        </a>
+      )}
+      {images.length > 1 && (
+        <div className="pinrow">
+          <button onClick={() => setIdx((idx + images.length - 1) % images.length)}>‹</button>
+          <button onClick={() => setIdx((idx + 1) % images.length)}>›</button>
+        </div>
+      )}
+      <div className="pinbody">
+        <div>
+          <b>{fmt(p.saves)}</b> saves · <b>{fmt(p.likes)}</b> likes
+          {p.comments ? ` · ${fmt(p.comments)} comments` : ""}
+          {p.video ? " · video" : ""}
+        </div>
+        {label && <div className="pintext">{label.slice(0, 220)}</div>}
+        <div className="muted" style={{ fontSize: 12 }}>
+          {[p.author, age(p.postedAt), p.group].filter(Boolean).join(" · ")}
+        </div>
+        <div className="pinrow">
+          {src && <button className="primary" onClick={onCopy}>Copy image</button>}
+          {src && (
+            <a className="btn" href={proxied(src, true)} download>
+              Download
+            </a>
+          )}
+          {label && <button onClick={onCopyText}>Copy text</button>}
+        </div>
+        {note && <div className="muted" style={{ fontSize: 12 }}>{note}</div>}
+        <div style={{ fontSize: 13 }}>
+          {p.boardUrl && <a href={p.boardUrl} target="_blank" rel="noreferrer">Board: {p.board ?? "open"}</a>}
+          {p.boardUrl && " · "}
+          <a href={search} target="_blank" rel="noreferrer">Find on Pinterest</a>
+          {p.link && !/facebook\.com|instagram\.com/i.test(p.link) && (
+            <>
+              {" · "}
+              <a href={p.link} target="_blank" rel="noreferrer">Source site</a>
+            </>
+          )}
+          {p.link && /facebook\.com|instagram\.com/i.test(p.link) && (
+            <>
+              {" · "}
+              <a href={p.link} target="_blank" rel="noreferrer">Original post</a>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** Pinterest pins for your keywords, ranked by saves + likes. */
 export default function Pinterest({ pageId, data }: { pageId: string; data: PinterestState }) {
@@ -157,35 +259,11 @@ export default function Pinterest({ pageId, data }: { pageId: string; data: Pint
           <p className="muted" style={{ marginTop: 0 }}>
             {shown.length} of {data.items.length} pins{data.lastAt ? ` · last search ${new Date(data.lastAt).toLocaleString()}` : ""}
           </p>
-          <ol className="list" style={{ paddingLeft: 0, listStyle: "none" }}>
+          <div className="pins">
             {shown.slice(0, 300).map((p, i) => (
-              <li key={p.id} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 0", borderTop: "1px solid var(--line)" }}>
-                <b style={{ minWidth: 24 }}>{i + 1}</b>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {p.image && <img className="thumb big" src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div>
-                    <b>{fmt(p.saves)}</b> saves · <b>{fmt(p.likes)}</b> likes
-                    {p.comments ? ` · ${fmt(p.comments)} comments` : ""}
-                    {p.video ? " · video" : ""}
-                  </div>
-                  <div style={{ overflowWrap: "anywhere" }}>{p.title || p.text.slice(0, 160)}</div>
-                  <div className="muted" style={{ fontSize: 13 }}>
-                    {[p.author, age(p.postedAt), p.group, `“${p.query}”`].filter(Boolean).join(" · ")}
-                  </div>
-                  <div style={{ fontSize: 13 }}>
-                    {p.url && <a href={p.url} target="_blank" rel="noreferrer">Open pin</a>}
-                    {p.link && (
-                      <>
-                        {" · "}
-                        <a href={p.link} target="_blank" rel="noreferrer">Source site</a>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </li>
+              <PinCard key={p.id} p={p} rank={i + 1} />
             ))}
-          </ol>
+          </div>
           {shown.length > 300 && <p className="muted">Showing the top 300. Use the filters to see the rest.</p>}
         </div>
       )}
