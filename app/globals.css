@@ -120,3 +120,11 @@ details.card summary { cursor: pointer; }
 .pinused { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-12deg); background: #dc2626; color: #fff; font-weight: 800; font-size: 18px; letter-spacing: 2px; padding: 4px 14px; border-radius: 6px; }
 .pinusedrow { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: #dc2626; font-size: 13px; }
 .pinusedrow button { flex: 0 0 auto; padding: 4px 10px; font-size: 12px; }
+
+/* A viral radar post you took. */
+tr.usedrow td { background: #fef2f2; }
+tr.usedrow td:first-child { border-left: 4px solid #dc2626; }
+tr.usedrow img { opacity: .55; }
+.usedstamp { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-12deg); background: #dc2626; color: #fff; font-weight: 800; font-size: 13px; letter-spacing: 1px; padding: 2px 8px; border-radius: 5px; }
+.usedstamp.static { position: static; transform: none; display: inline-block; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent, #2563eb); font-weight: 600; cursor: pointer; flex: none; display: inline; }

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { post } from "@/lib/client";
+import { COPY_BLOCKED, copyImage, proxied } from "@/lib/clientCopy";
 import type { Radar as RadarData, RadarPost } from "@/lib/radar";
 
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : `${Math.round(n)}`);
@@ -24,6 +25,97 @@ const WINDOWS = [
   { k: 7, label: "7 days" },
 ] as const;
 
+// One mark at a time, so two quick clicks can't overwrite each other on the server.
+let markQueue: Promise<unknown> = Promise.resolve();
+function sendMark(pageId: string, id: string, used: boolean) {
+  markQueue = markQueue.then(() => post("/api/run", { pageId, action: "radarUse", id, used })).catch(() => undefined);
+  return markQueue;
+}
+
+/** One viral post: copy/download marks it as used (red), like the Pinterest pins. */
+function RadarRow({ p, pageId, usual, usedAt }: { p: RadarPost; pageId: string; usual: number; usedAt?: string }) {
+  const [used, setUsed] = useState(!!usedAt);
+  const [note, setNote] = useState("");
+  const [more, setMore] = useState(false);
+  const text = p.text || "";
+
+  function markUsed(v = true) {
+    if (used === v) return;
+    setUsed(v);
+    sendMark(pageId, p.id, v);
+  }
+  async function onCopyImage() {
+    if (!p.image) return;
+    markUsed();
+    setNote("Copying…");
+    try {
+      await copyImage(p.image);
+      setNote("Image copied ✓");
+    } catch {
+      setNote(COPY_BLOCKED);
+    }
+  }
+  async function onCopyText() {
+    markUsed();
+    try {
+      await navigator.clipboard.writeText(text);
+      setNote("Text copied ✓");
+    } catch {
+      setNote("Could not copy the text.");
+    }
+  }
+
+  return (
+    <tr className={used ? "usedrow" : ""}>
+      <td style={{ width: 96, verticalAlign: "top" }}>
+        {p.image && (
+          <a href={proxied(p.image)} target="_blank" rel="noreferrer" style={{ position: "relative", display: "block" }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="thumb big" src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />
+            {used && <span className="usedstamp">USED</span>}
+          </a>
+        )}
+        {!p.image && used && <span className="usedstamp static">USED</span>}
+      </td>
+      <td style={{ verticalAlign: "top" }}>
+        <div>
+          <span className={`grade g${grade(p.times).replace("+", "p")}`}>{grade(p.times) || "–"}</span> <b>×{p.times}</b>{" "}
+          <span className="muted">its usual</span> · <b>{p.pageName || short(p.pageUrl)}</b>
+          {p.video && <span className="muted"> · video</span>}
+        </div>
+        <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {more || text.length <= 160 ? text || "(no text)" : `${text.slice(0, 160)}…`}
+          {text.length > 160 && (
+            <button className="linkbtn" onClick={() => setMore(!more)}>{more ? " less" : " more"}</button>
+          )}
+        </div>
+        <div className="muted">
+          {fmt(p.inter)} interactions (usual {fmt(usual)}) · {fmt(p.shares)} shares · {fmt(p.reactions)} reactions ·{" "}
+          {fmt(p.comments)} comments{p.views ? ` · ${fmt(p.views)} views` : ""} · {age(p.postedAt)}
+        </div>
+        <div className="pinrow" style={{ marginTop: 6 }}>
+          {p.image && <button className="primary" onClick={onCopyImage}>Copy image</button>}
+          {p.image && (
+            <a className="btn" href={proxied(p.image, true)} download onClick={() => markUsed()}>
+              Download
+            </a>
+          )}
+          {text && <button onClick={onCopyText}>Copy text</button>}
+          <a className="btn" href={p.url} target="_blank" rel="noreferrer">Open post</a>
+          {!used && <button onClick={() => markUsed()}>Mark used</button>}
+        </div>
+        {note && <div className="muted" style={{ fontSize: 12 }}>{note}</div>}
+        {used && (
+          <div className="pinusedrow">
+            <b>Used{usedAt ? ` ${new Date(usedAt).toLocaleDateString()}` : ""}</b>
+            <button onClick={() => { markUsed(false); setNote(""); }}>Unmark</button>
+          </div>
+        )}
+      </td>
+    </tr>
+  );
+}
+
 /** The viral radar: watched pages, their posts graded against each page's usual. */
 export default function Radar({ pageId, radar }: { pageId: string; radar: RadarData }) {
   const router = useRouter();
@@ -32,6 +124,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
   const [min, setMin] = useState(2);
   const [days, setDays] = useState(3);
   const [video, setVideo] = useState<"all" | "video" | "photo">("all");
+  const [usedView, setUsedView] = useState<"all" | "new" | "used">("all");
   const [url, setUrl] = useState("");
   const inFlight = useRef(false);
   const working = !!radar.job;
@@ -62,8 +155,13 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
 
   const since = Date.now() - days * 864e5;
   const shown: RadarPost[] = radar.posts.filter(
-    (p) => p.times >= min && Date.parse(p.postedAt) >= since && (video === "all" || (video === "video") === p.video),
+    (p) =>
+      p.times >= min &&
+      Date.parse(p.postedAt) >= since &&
+      (video === "all" || (video === "video") === p.video) &&
+      (usedView === "all" || (usedView === "used") === !!radar.used?.[p.id]),
   );
+  const usedCount = radar.posts.filter((p) => radar.used?.[p.id]).length;
   const usual = new Map(radar.watch.map((w) => [w.url, w.usual]));
 
   return (
@@ -154,31 +252,17 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
               {v === "all" ? "All types" : v === "photo" ? "Photos & text" : "Videos & reels"}
             </button>
           ))}
+          {(["all", "new", "used"] as const).map((v) => (
+            <button key={v} className={`chip ${usedView === v ? "on" : ""}`} onClick={() => setUsedView(v)}>
+              {v === "all" ? "New + used" : v === "new" ? "Not used" : `Used (${usedCount})`}
+            </button>
+          ))}
         </div>
         {shown.length ? (
           <table>
             <tbody>
               {shown.map((p) => (
-                <tr key={p.id}>
-                  <td style={{ width: 96, verticalAlign: "top" }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {p.image && <img className="thumb big" src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-                  </td>
-                  <td style={{ verticalAlign: "top" }}>
-                    <div>
-                      <span className={`grade g${grade(p.times).replace("+", "p")}`}>{grade(p.times) || "–"}</span> <b>×{p.times}</b>{" "}
-                      <span className="muted">its usual</span> · <b>{p.pageName || short(p.pageUrl)}</b>
-                      {p.video && <span className="muted"> · video</span>}
-                    </div>
-                    <a href={p.url} target="_blank" rel="noreferrer">
-                      {(p.text || "(no text)").slice(0, 160)}
-                    </a>
-                    <div className="muted">
-                      {fmt(p.inter)} interactions (usual {fmt(usual.get(p.pageUrl) ?? 0)}) · {fmt(p.shares)} shares · {fmt(p.reactions)} reactions ·{" "}
-                      {fmt(p.comments)} comments{p.views ? ` · ${fmt(p.views)} views` : ""} · {age(p.postedAt)}
-                    </div>
-                  </td>
-                </tr>
+                <RadarRow key={p.id} p={p} pageId={pageId} usual={usual.get(p.pageUrl) ?? 0} usedAt={radar.used?.[p.id]} />
               ))}
             </tbody>
           </table>

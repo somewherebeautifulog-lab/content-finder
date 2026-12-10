@@ -79,11 +79,21 @@ export interface Radar {
   lastScanAt?: string;
   lastFindAt?: string;
   message?: string;
+  /**
+   * Posts you copied, downloaded or marked: post id -> when. Kept apart from `posts`
+   * because every scan rewrites the posts.
+   */
+  used?: Record<string, string>;
 }
 
 const EMPTY: Radar = { watch: [], posts: [] };
 export const getRadar = (pageId: string) => readJson<Radar>(`pages/${pageId}/radar.json`, { ...EMPTY, watch: [], posts: [] });
-const saveRadar = (pageId: string, r: Radar) => writeJson(`pages/${pageId}/radar.json`, r);
+/** Saves the radar. Marks are only changed by markRadarPost: every other save keeps the stored ones,
+ * so a scan running in the background can't wipe a mark made meanwhile. */
+async function saveRadar(pageId: string, r: Radar, ownUsed = false) {
+  if (!ownUsed) r.used = (await getRadar(pageId)).used;
+  await writeJson(`pages/${pageId}/radar.json`, r);
+}
 
 const POSTS_CALL_USD = 0.00188; // ScrapeCreators page posts: ~3 posts a call, with shares
 const SEARCH_CALL_USD = 0.016; // AnyAPI post search: up to 20 posts a call
@@ -145,7 +155,7 @@ function pagePosts(out: unknown, pageUrl: string): { posts: RadarPost[]; cursor?
     posts.push({
       id,
       url: String(r.permalink ?? r.url ?? ""),
-      text: String(r.text ?? "").slice(0, 600),
+      text: String(r.text ?? "").slice(0, 4000),
       image: (r.image as string) || undefined,
       video,
       pageUrl,
@@ -261,6 +271,19 @@ export async function clearAuto(pageId: string) {
   r.message = `Removed ${gone.size} pages`;
   await saveRadar(pageId, r);
   return r;
+}
+
+/** Marks a viral post as used (content taken), or clears the mark. Marks older than 90 days are dropped. */
+export async function markRadarPost(pageId: string, id: string, used: boolean) {
+  if (!id) return;
+  const r = await getRadar(pageId);
+  const u = { ...(r.used ?? {}) };
+  if (used) u[id] = new Date().toISOString();
+  else delete u[id];
+  const cutoff = Date.now() - 90 * 864e5;
+  for (const [k, at] of Object.entries(u)) if (Date.parse(at) < cutoff) delete u[k];
+  r.used = u;
+  await saveRadar(pageId, r, true);
 }
 
 export async function dismissSuggestions(pageId: string) {

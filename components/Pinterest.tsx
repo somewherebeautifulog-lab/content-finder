@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { post } from "@/lib/client";
+import { COPY_BLOCKED, copyImage, proxied } from "@/lib/clientCopy";
 import { DEFAULT_PIN_TEXT, parseText } from "@/lib/pinKeywords";
 import type { PinItem, PinterestState } from "@/lib/pinterest";
 
@@ -20,24 +21,6 @@ const MINS = [
   { k: 100, label: "100+" },
   { k: 0, label: "All" },
 ] as const;
-
-const proxied = (src: string, dl = false) => `/api/img?u=${encodeURIComponent(src)}${dl ? "&dl=1" : ""}`;
-
-/** Copies an image as PNG (the one type every browser's clipboard takes). */
-async function copyImage(src: string) {
-  const png = (async () => {
-    const blob = await (await fetch(proxied(src))).blob();
-    if (blob.type === "image/png") return blob;
-    const bmp = await createImageBitmap(blob);
-    const c = document.createElement("canvas");
-    c.width = bmp.width;
-    c.height = bmp.height;
-    c.getContext("2d")!.drawImage(bmp, 0, 0);
-    return await new Promise<Blob>((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error("convert failed"))), "image/png"));
-  })();
-  // Safari wants the ClipboardItem made right away, with the image still loading.
-  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-}
 
 // One mark at a time, so two quick clicks can't overwrite each other on the server.
 let markQueue: Promise<unknown> = Promise.resolve();
@@ -68,7 +51,7 @@ function PinCard({ p, rank, pageId }: { p: PinItem; rank: number; pageId: string
       await copyImage(src);
       setNote("Image copied ✓");
     } catch {
-      setNote("Your browser blocked copying: tap Download, or press and hold the image to copy it.");
+      setNote(COPY_BLOCKED);
     }
   }
   async function onCopyText() {
