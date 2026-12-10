@@ -181,7 +181,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
             </button>
           )}
           <button disabled={busy || working} onClick={() => act("radarFind")}>
-            Find more pages (~$0.13)
+            Find more pages (~$0.21)
           </button>
           <button className={radar.watch.length ? "primary" : ""} disabled={busy || working || !radar.watch.length} onClick={() => act("radarScan")}>
             Read pages now
@@ -210,7 +210,9 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
         <div className="card">
           <h3 className="title">Suggested pages ({radar.suggested.length})</h3>
           <p className="muted" style={{ marginTop: 0 }}>
-            US pages whose English posts like yours got 1,000+ interactions. Nothing is added until you tap Add.
+            US pages whose English posts on your topics got 1,000+ interactions in the last 2 weeks. Each click searches 12 new
+            topics, so you get new pages. Pages found under several of your topics are first: they are the most like you. Tap No to
+            never see a page again. Nothing is added until you tap Add.
           </p>
           <table>
             <tbody>
@@ -218,11 +220,18 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
                 <tr key={g.url}>
                   <td>
                     <a href={g.url} target="_blank" rel="noreferrer">{g.name || short(g.url)}</a>
-                    <div className="muted">{fmt(g.inter)} interactions · “{g.text.slice(0, 90)}”</div>
+                    <div className="muted">
+                      {(g.hits ?? 1) > 1 && <b>Found in {g.hits} of your topics · </b>}
+                      {fmt(g.inter)} interactions · “{g.text.slice(0, 90)}”
+                      {g.topics?.length ? <> · {g.topics.join(", ")}</> : null}
+                    </div>
                   </td>
-                  <td style={{ width: 60 }}>
+                  <td style={{ width: 96, whiteSpace: "nowrap" }}>
                     <button className="small" disabled={busy} onClick={() => act("radarAdd", { url: g.url })}>
                       Add
+                    </button>{" "}
+                    <button className="small" disabled={busy} onClick={() => act("radarDismiss", { url: g.url })} title="Never suggest this page again">
+                      No
                     </button>
                   </td>
                 </tr>
@@ -230,7 +239,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
             </tbody>
           </table>
           <button className="small" disabled={busy} onClick={() => act("radarDismiss")}>
-            Hide suggestions
+            No to all of these
           </button>
         </div>
       )}

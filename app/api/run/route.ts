@@ -41,7 +41,7 @@ export async function POST(request: Request) {
       await clearAuto(b.pageId);
       return NextResponse.json({ message: "Removed the automatically added pages" });
     case "radarDismiss":
-      await dismissSuggestions(b.pageId);
+      await dismissSuggestions(b.pageId, b.url);
       return NextResponse.json({ message: "" });
     case "radarRemove":
       await removeWatch(b.pageId, b.url ?? "");

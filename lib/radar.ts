@@ -1,6 +1,7 @@
 import { addSpend, getConfig, getSpend, getState, readJson, writeJson } from "./store";
 import { getRun, isTerminal, runError, startRun, type MonidRun } from "./monid";
 import { fbUrl } from "./sources";
+import { DEFAULT_PIN_TEXT, parseText } from "./pinKeywords";
 import type { OwnPostStat, PageConfig } from "./types";
 
 /**
@@ -48,8 +49,9 @@ interface RadarRun {
   depth: number;
   done: boolean;
   error?: string;
-  /** Search runs ("find" jobs): the query. */
+  /** Search runs ("find" jobs): the query and its topic. */
   query?: string;
+  group?: string;
 }
 
 interface RadarJob {
@@ -70,6 +72,9 @@ export interface Suggestion {
   name: string;
   inter: number;
   text: string;
+  /** Different searches (of your topics) this page showed up in: more = more like you. */
+  hits?: number;
+  topics?: string[];
 }
 
 export interface Radar {
@@ -86,6 +91,10 @@ export interface Radar {
    * because every scan rewrites the posts.
    */
   used?: Record<string, string>;
+  /** Each "Find more pages" click searches the next topics, so a click finds new pages. */
+  findRound?: number;
+  /** Pages you said no to or removed: never suggested again. */
+  skip?: string[];
 }
 
 const EMPTY: Radar = { watch: [], posts: [] };
@@ -199,7 +208,7 @@ function searchAuthors(out: unknown): Suggestion[] {
       inter: n(i.reactionCount) + n(i.commentCount) + n(i.shareCount),
       text: String(i.text ?? "").slice(0, 200),
     }))
-    .filter((a) => /facebook\.com\//.test(a.url) && !/\/groups\/|profile\.php/.test(a.url) && english(a.text));
+    .filter((a) => /facebook\.com\//.test(a.url) && !/\/groups\//.test(a.url) && english(a.text));
 }
 
 // ---------- starting runs ----------
@@ -291,9 +300,11 @@ export async function markRadarPost(pageId: string, id: string, used: boolean) {
   await saveRadar(pageId, r, true);
 }
 
-export async function dismissSuggestions(pageId: string) {
+export async function dismissSuggestions(pageId: string, url?: string) {
   const r = await getRadar(pageId);
-  r.suggested = [];
+  const no = url ? [url] : (r.suggested ?? []).map((g) => g.url);
+  r.skip = [...new Set([...(r.skip ?? []), ...no.map(norm)])].slice(-500);
+  r.suggested = (r.suggested ?? []).filter((g) => !no.some((u) => norm(u) === norm(g.url)));
   await saveRadar(pageId, r);
 }
 
@@ -301,6 +312,7 @@ export async function removeWatch(pageId: string, url: string) {
   const r = await getRadar(pageId);
   r.watch = r.watch.filter((w) => w.url !== url);
   r.posts = r.posts.filter((p) => p.pageUrl !== url);
+  r.skip = [...new Set([...(r.skip ?? []), norm(url)])].slice(-500);
   await saveRadar(pageId, r);
   return r;
 }
@@ -330,16 +342,16 @@ export async function startFind(pageId: string): Promise<string> {
   const r = await getRadar(pageId);
   if (running(r)) return "The radar is already working";
   const state = await getState(pageId);
-  const queries = findQueries(page, state.ownPosts);
-  if (!queries.length) return "Fetch your posts first (My page): the radar looks for pages like your best posts";
+  const round = r.findRound ?? 0;
+  const queries = findQueries(page, state.ownPosts, round);
   const est = queries.length * SEARCH_CALL_USD;
   if (est > (await budgetLeft())) return `Monthly cap reached: this needs about $${est.toFixed(2)}.`;
   const job: RadarJob = { kind: "find", id: `${pageId}-find-${Date.now().toString(36)}`, startedAt: new Date().toISOString(), runs: [], costUsd: 0 };
-  r.suggested = [];
+  r.findRound = round + 1;
   const end = new Date();
   const from = new Date(Date.now() - 14 * day);
   const d = (x: Date) => x.toISOString().slice(0, 10);
-  job.runs = queries.map((q) => ({ pageUrl: "", query: q, depth: 0, done: false }));
+  job.runs = queries.map((q) => ({ pageUrl: "", query: q.query, group: q.group, depth: 0, done: false }));
   await Promise.all(
     job.runs.map((run, i) =>
       start(run, () =>
@@ -355,28 +367,27 @@ export async function startFind(pageId: string): Promise<string> {
     ),
   );
   r.job = job;
-  r.message = `Looking for pages like yours: ${queries.join(" · ")}`;
+  r.message = `Looking for pages like yours: ${queries.map((q) => q.query).join(" · ")}`;
   await saveRadar(pageId, r);
   return r.message;
 }
 
-/** Search words from your best posts by interactions against your usual (no AI). */
-function findQueries(page: PageConfig, own: OwnPostStat[]): string[] {
-  const STOP = new Set("the a an and or of to in on for is are was were you your my our we i it this that with be at as if so not no do".split(" "));
-  const out: string[] = [];
-  const add = (q: string) => {
-    const t = q.trim().replace(/\s+/g, " ");
-    if (t && !out.some((o) => o.toLowerCase() === t.toLowerCase())) out.push(t);
-  };
-  for (const p of ownGrades(own).graded) {
-    if (out.length >= 6) break;
-    const words = (p.text || "").replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/).filter(Boolean).slice(0, 5);
-    while (words.length && STOP.has(words[words.length - 1].toLowerCase())) words.pop();
-    if (words.length >= 2) add(words.join(" "));
-  }
-  page.keywords.forEach(add);
-  return out.slice(0, 8);
+const FIND_PER_CLICK = 12;
+/**
+ * One search per topic of your top posts (the same topics as the Pinterest keywords), a different
+ * keyword of each topic every click, plus your own keywords. No AI.
+ */
+function findQueries(page: PageConfig, _own: OwnPostStat[], round: number): { query: string; group: string }[] {
+  const groups = new Map<string, string[]>();
+  for (const k of parseText(DEFAULT_PIN_TEXT)) groups.set(k.group, [...(groups.get(k.group) ?? []), k.query]);
+  const out: { query: string; group: string }[] = [];
+  for (const [group, qs] of groups) out.push({ group, query: qs[round % qs.length] });
+  const own = page.keywords.filter(Boolean);
+  if (own.length) out.push({ group: "Your keywords", query: own[round % own.length] });
+  return out.slice(0, FIND_PER_CLICK + 1);
 }
+
+const FAITH = /\b(god|jesus|lord|amen|pray|prayers?|praying|bible|christ|scripture|holy|blessings?|heaven)\b/gi;
 
 /** Moves the radar's job on for up to `budgetMs`. Called by the page every 15 s and by the schedule. */
 export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<string> {
@@ -410,18 +421,27 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
       if (run.error) continue;
       if (job.kind === "find") {
         // Pages behind English posts like yours that did really well are suggested (you add them).
+        // Faith-heavy posts and pages you said no to are left out.
         const sug = r.suggested ?? [];
+        const skip = new Set(r.skip ?? []);
+        const topic = run.group ?? run.query ?? "";
         for (const a of searchAuthors(res.output)) {
-          if (a.inter < MIN_AUTHOR_INTER || byUrl.has(norm(a.url)) || (ownUrl && norm(a.url) === norm(ownUrl))) continue;
+          if (a.inter < MIN_AUTHOR_INTER || byUrl.has(norm(a.url)) || skip.has(norm(a.url)) || (ownUrl && norm(a.url) === norm(ownUrl))) continue;
+          if ((a.text.match(FAITH) ?? []).length >= 2) continue;
           const old = sug.find((g) => norm(g.url) === norm(a.url));
           if (old) {
-            if (a.inter > old.inter) Object.assign(old, a);
+            if (!old.topics?.includes(topic)) {
+              old.topics = [...(old.topics ?? []), topic];
+              old.hits = (old.hits ?? 1) + 1;
+            }
+            if (a.inter > old.inter) Object.assign(old, { inter: a.inter, text: a.text, name: a.name || old.name });
           } else {
-            sug.push(a);
+            sug.push({ ...a, hits: 1, topics: [topic] });
             added++;
           }
         }
-        r.suggested = sug.sort((a, b) => b.inter - a.inter).slice(0, 30);
+        // Pages found under several of your topics first, then the biggest post.
+        r.suggested = sug.sort((a, b) => (b.hits ?? 1) - (a.hits ?? 1) || b.inter - a.inter).slice(0, 40);
         continue;
       }
       const w = byUrl.get(norm(run.pageUrl));
