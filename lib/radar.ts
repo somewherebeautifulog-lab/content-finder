@@ -95,6 +95,8 @@ export interface Radar {
   findRound?: number;
   /** Pages you said no to or removed: never suggested again. */
   skip?: string[];
+  /** Posts of your added pages already searched for look-alike pages. */
+  seedDone?: string[];
 }
 
 const EMPTY: Radar = { watch: [], posts: [] };
@@ -343,7 +345,9 @@ export async function startFind(pageId: string): Promise<string> {
   if (running(r)) return "The radar is already working";
   const state = await getState(pageId);
   const round = r.findRound ?? 0;
-  const queries = findQueries(page, state.ownPosts, round);
+  const seeds = seedQueries(r);
+  const queries = [...seeds.map((p) => ({ query: p.query, group: p.group })), ...findQueries(page, state.ownPosts, round)];
+  r.seedDone = [...(r.seedDone ?? []), ...seeds.map((p) => p.id)].slice(-400);
   const est = queries.length * SEARCH_CALL_USD;
   if (est > (await budgetLeft())) return `Monthly cap reached: this needs about $${est.toFixed(2)}.`;
   const job: RadarJob = { kind: "find", id: `${pageId}-find-${Date.now().toString(36)}`, startedAt: new Date().toISOString(), runs: [], costUsd: 0 };
@@ -385,6 +389,31 @@ function findQueries(page: PageConfig, _own: OwnPostStat[], round: number): { qu
   const own = page.keywords.filter(Boolean);
   if (own.length) out.push({ group: "Your keywords", query: own[round % own.length] });
   return out.slice(0, FIND_PER_CLICK + 1);
+}
+
+const SEEDS_PER_CLICK = 6;
+/**
+ * The best posts of the pages YOU added (most times their usual, last 7 days, not searched before):
+ * their opening words find other pages posting the same or very similar viral content.
+ */
+function seedQueries(r: Radar): { id: string; query: string; group: string }[] {
+  const mine = new Set(r.watch.filter((w) => w.addedBy === "you").map((w) => norm(w.url)));
+  const done = new Set(r.seedDone ?? []);
+  const out: { id: string; query: string; group: string }[] = [];
+  const perPage = new Map<string, number>();
+  const best = r.posts.filter((p) => mine.has(norm(p.pageUrl)) && !done.has(p.id) && p.times >= 2).sort((a, b) => b.times - a.times);
+  for (const p of best) {
+    if (out.length >= SEEDS_PER_CLICK) break;
+    const k = norm(p.pageUrl);
+    if ((perPage.get(k) ?? 0) >= 2) continue; // spread over your pages
+    const words = p.text.replace(/https?:\/\/\S+/g, " ").replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/).filter(Boolean).slice(0, 8);
+    if (words.length < 4) continue;
+    const query = words.join(" ");
+    if (out.some((o) => o.query.toLowerCase() === query.toLowerCase())) continue;
+    perPage.set(k, (perPage.get(k) ?? 0) + 1);
+    out.push({ id: p.id, query, group: `Like ${p.pageName || "your page"}` });
+  }
+  return out;
 }
 
 const FAITH = /\b(god|jesus|lord|amen|pray|prayers?|praying|bible|christ|scripture|holy|blessings?|heaven)\b/gi;

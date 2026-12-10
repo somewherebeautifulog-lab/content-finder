@@ -181,7 +181,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
             </button>
           )}
           <button disabled={busy || working} onClick={() => act("radarFind")}>
-            Find more pages (~$0.21)
+            Find more pages (~$0.30)
           </button>
           <button className={radar.watch.length ? "primary" : ""} disabled={busy || working || !radar.watch.length} onClick={() => act("radarScan")}>
             Read pages now
@@ -211,7 +211,8 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
           <h3 className="title">Suggested pages ({radar.suggested.length})</h3>
           <p className="muted" style={{ marginTop: 0 }}>
             US pages whose English posts on your topics got 1,000+ interactions in the last 2 weeks. Each click searches 12 new
-            topics, so you get new pages. Pages found under several of your topics are first: they are the most like you. Tap No to
+            topics plus the best viral posts of the pages you added (pages posting the same content are in your niche), so you get
+            new pages. Pages found under several of your topics are first: they are the most like you. Tap No to
             never see a page again. Nothing is added until you tap Add.
           </p>
           <table>
