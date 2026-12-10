@@ -121,6 +121,7 @@ const MIN_AUTHOR_INTER = 1000; // a search hit this big makes its page worth sug
 const FIND_LOCATION = "United States";
 
 const day = 864e5;
+const short = (u: string) => u.replace(/^https?:\/\/(www\.)?facebook\.com\//i, "");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const median = (xs: number[]) => {
   const s = xs.filter((x) => x >= 0).sort((a, b) => a - b);
@@ -482,6 +483,9 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
         const s = w.seen.find((x) => x.id === p.id);
         if (s) s.inter = p.inter;
         else w.seen.push({ id: p.id, inter: p.inter, at: p.postedAt });
+        // Graded right away with the page's usual, so it shows while the scan goes on.
+        const u = w.usual ?? (w.seen.length >= 5 ? Math.max(1, Math.round(median(w.seen.slice(0, BASELINE).map((x) => x.inter)))) : 0);
+        if (u) p.times = Math.round((p.inter / u) * 10) / 10;
         r.posts = r.posts.filter((x) => x.id !== p.id);
         if (Date.parse(p.postedAt) > Date.now() - KEEP_DAYS * day) r.posts.push(p);
       }
@@ -511,7 +515,19 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
   const tooOld = Date.now() - Date.parse(job.startedAt) > 60 * 6e4;
   if (left && !tooOld) {
     job.busyUntil = undefined;
-    r.message = job.kind === "find" ? `Looking for pages like yours: ${left} of ${job.runs.length} searches still running (1-5 min each)` : `Reading pages: ${job.runs.filter((x) => x.done).length} of ${job.runs.length} reads done`;
+    if (job.kind === "find") r.message = `Looking for pages like yours: ${left} of ${job.runs.length} searches still running (1-5 min each)`;
+    else {
+      // Which pages are still being read, and how far back they are.
+      const open = r.watch.filter((w) => job.runs.some((x) => !x.done && norm(x.pageUrl) === norm(w.url)));
+      const back = (w: WatchPage) => {
+        const ps = r.posts.filter((p) => norm(p.pageUrl) === norm(w.url));
+        return ps.length ? new Date(Math.min(...ps.map((p) => Date.parse(p.postedAt)))).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+      };
+      r.posts.sort((a, b) => b.times - a.times);
+      r.message =
+        `Read ${r.watch.length - open.length} of ${r.watch.length} pages (${job.runs.filter((x) => x.done).length} reads). New posts show below as they come in.` +
+        (open.length ? ` Still reading: ${open.slice(0, 3).map((w) => `${w.name || short(w.url)}${back(w) ? ` (back to ${back(w)})` : ""}`).join(", ")}${open.length > 3 ? ` +${open.length - 3} more` : ""}` : "");
+    }
     await saveRadar(pageId, r);
     return r.message;
   }
