@@ -6,7 +6,9 @@ import type { Part } from "./llm";
  * Used instead of a direct Anthropic key when KIE_API_KEY is set.
  */
 const URLS = ["https://api.kie.ai/claude/v1/messages", "https://api.kie.ai/api/v1/claude/v1/messages"];
-const MODELS = (process.env.KIE_MODEL || "claude-opus-4-7,claude-opus-4-6,claude-sonnet-4-6").split(",").map((s) => s.trim()).filter(Boolean);
+// Opus 5.5 first (Kie may spell it either way); older Opus only if Kie doesn't offer it.
+const MODELS = (process.env.KIE_MODEL || "claude-opus-5-5,claude-opus-5.5,claude-opus-4-7").split(",").map((s) => s.trim()).filter(Boolean);
+const EFFORT = process.env.KIE_EFFORT || "medium";
 
 export const hasKie = () => !!process.env.KIE_API_KEY;
 
@@ -47,13 +49,25 @@ export async function kieJson<S extends z.ZodType>(args: { schema: S; parts: Par
   for (const model of MODELS) {
     for (const url of URLS) {
       let res: Response;
-      try {
-        res = await fetch(url, {
+      const body = { model, max_tokens: args.maxTokens ?? 16000, stream: false, output_config: { effort: EFFORT }, messages: [{ role: "user", content }] };
+      const send = (b: object) =>
+        fetch(url, {
           method: "POST",
           headers: { Authorization: `Bearer ${process.env.KIE_API_KEY}`, "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ model, max_tokens: args.maxTokens ?? 16000, stream: false, messages: [{ role: "user", content }] }),
+          body: JSON.stringify(b),
           signal: AbortSignal.timeout(240_000),
         });
+      try {
+        res = await send(body);
+        // If Kie doesn't pass the effort setting through, ask again without it.
+        if (res.status === 400) {
+          const peek = await res.clone().text();
+          if (/output_config|effort|unknown|extra/i.test(peek)) {
+            const { output_config: _drop, ...plain } = body;
+            void _drop;
+            res = await send(plain);
+          }
+        }
       } catch (e) {
         lastErr = e instanceof Error ? e.message : String(e);
         continue;

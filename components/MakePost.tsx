@@ -18,7 +18,7 @@ export function DraftView({ d, onDelete }: { d: PostDraft; onDelete?: () => void
           <span className="badge">{d.target}</span> {d.title}
         </b>
         <span className="muted" style={{ fontSize: 12 }}>
-          {new Date(d.createdAt).toLocaleString()}{d.costUsd ? ` · $${d.costUsd.toFixed(3)}` : " · Kie credits"}
+          {new Date(d.createdAt).toLocaleString()}{d.model ? ` · ${d.model}` : ""}{d.costUsd ? ` · $${d.costUsd.toFixed(3)}` : " · Kie credits"}
         </span>
       </div>
       <pre className="drafttext">{text}</pre>

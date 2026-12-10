@@ -24,6 +24,8 @@ export interface PostDraft {
   spacing?: string;
   similarTo?: string;
   costUsd: number;
+  /** The model that wrote it. */
+  model?: string;
   createdAt: string;
 }
 

@@ -7,6 +7,7 @@ import { TARGETS, type PostDraft, type Target } from "./postText";
 export { TARGETS, draftText, type PostDraft, type Target } from "./postText";
 
 const KEEP = 400;
+const POST_MODEL = "claude-opus-5-5";
 const EST_USD = 0.15; // one post, Opus with an image, worst case
 
 const file = (pageId: string) => `pages/${pageId}/drafts.json`;
@@ -93,10 +94,11 @@ ${source.image ? "Its image is attached: read any text in it too." : "No image."
 
   try {
     // Kie.ai bills in its own credits, so its cost isn't counted here.
-    const { data, costUsd } = hasKie()
+    // Posts are written with Opus 5.5 at medium effort.
+    const { data, costUsd, model } = hasKie()
       ? { ...(await kieJson({ schema, parts, maxTokens: 16000 })), costUsd: 0 }
-      : await askJson({ model: cfg.aiModel, effort: cfg.aiReasoning, schema, parts, maxTokens: 16000 });
-    const draft: PostDraft = { ...data, subheadline: data.subheadline || undefined, closing: data.closing || undefined, spacing: data.spacing || undefined, similarTo: data.similarTo || undefined, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, target, source, costUsd, createdAt: new Date().toISOString() };
+      : { ...(await askJson({ model: POST_MODEL, effort: "medium", schema, parts, maxTokens: 16000 })), model: POST_MODEL };
+    const draft: PostDraft = { ...data, subheadline: data.subheadline || undefined, closing: data.closing || undefined, spacing: data.spacing || undefined, similarTo: data.similarTo || undefined, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, target, source, costUsd, model, createdAt: new Date().toISOString() };
     await addSpend([{ kind: "ai", usd: costUsd, note: `post for ${target}` }]);
     const fresh = await getDrafts(pageId);
     await writeJson(file(pageId), [draft, ...fresh].slice(0, KEEP));
