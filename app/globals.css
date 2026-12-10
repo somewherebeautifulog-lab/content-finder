@@ -113,3 +113,10 @@ details.card summary { cursor: pointer; }
 .pintext { overflow-wrap: anywhere; font-size: 13px; }
 .pinrow { display: flex; gap: 6px; flex-wrap: wrap; }
 .pinrow button, .pinrow a.btn { display: inline-block; flex: 1 1 auto; padding: 6px 8px; font-size: 13px; text-align: center; }
+
+/* A pin that was copied or downloaded: content already taken. */
+.pin.used { border: 3px solid #dc2626; background: #fef2f2; }
+.pin.used .pinimg img { opacity: .55; }
+.pinused { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-12deg); background: #dc2626; color: #fff; font-weight: 800; font-size: 18px; letter-spacing: 2px; padding: 4px 14px; border-radius: 6px; }
+.pinusedrow { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: #dc2626; font-size: 13px; }
+.pinusedrow button { flex: 0 0 auto; padding: 4px 10px; font-size: 12px; }

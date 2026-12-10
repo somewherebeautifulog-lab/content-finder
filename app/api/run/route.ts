@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { collectJob, fetchOwnOnly, findPages, startViral, previewSearch, startAnalysis, startSearch, writeFromSelected } from "@/lib/pipeline";
 import { addSpend } from "@/lib/store";
-import { clearPins, searchPins } from "@/lib/pinterest";
+import { clearPins, markPin, searchPins } from "@/lib/pinterest";
 import { STARTER_PAGES, addWatch, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
 
 export const maxDuration = 300;
 
-type Body = { pageId: string; url?: string; action: "pinSearch" | "pinClear" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string };
+type Body = { pageId: string; url?: string; action: "pinSearch" | "pinClear" | "pinUse" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; id?: string; used?: boolean };
 
 /** Every step the app can start by hand. */
 export async function POST(request: Request) {
@@ -16,6 +16,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: await startAnalysis(b.pageId) });
     case "pinSearch":
       return NextResponse.json({ message: await searchPins(b.pageId, b.queries, b.only) });
+    case "pinUse":
+      await markPin(b.pageId, b.id ?? "", b.used !== false);
+      return NextResponse.json({ ok: true });
     case "pinClear":
       await clearPins(b.pageId);
       return NextResponse.json({ message: "Cleared" });

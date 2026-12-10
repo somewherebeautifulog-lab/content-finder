@@ -31,6 +31,8 @@ export interface PinItem {
   query: string;
   group?: string;
   foundAt: string;
+  /** Set when the user copied or downloaded it: the content is taken. */
+  usedAt?: string;
 }
 
 export interface PinterestState {
@@ -161,7 +163,8 @@ export async function searchPins(pageId: string, text?: string, only?: string): 
   for (const p of [...s.items, ...fresh]) {
     const k = p.image || p.id;
     const old = byKey.get(k);
-    if (!old || p.score >= old.score) byKey.set(k, old ? { ...p, foundAt: old.foundAt } : p);
+    if (!old || p.score >= old.score) byKey.set(k, old ? { ...p, foundAt: old.foundAt, usedAt: old.usedAt ?? p.usedAt } : p);
+    else if (p.usedAt && !old.usedAt) byKey.set(k, { ...old, usedAt: p.usedAt });
   }
   const items = [...byKey.values()].sort((a, b) => b.score - a.score).slice(0, KEEP);
   const ok = list.length - failed.length - skipped;
@@ -179,7 +182,19 @@ export async function searchPins(pageId: string, text?: string, only?: string): 
   return message;
 }
 
+/** Marks a pin (and any copy of the same image) as used, or clears the mark. */
+export async function markPin(pageId: string, id: string, used: boolean) {
+  const s = await getPinterest(pageId);
+  const hit = s.items.find((p) => p.id === id);
+  if (!hit) return;
+  const key = hit.image || hit.id;
+  const at = used ? new Date().toISOString() : undefined;
+  const items = s.items.map((p) => ((p.image || p.id) === key ? { ...p, usedAt: at } : p));
+  await writeJson(path(pageId), { ...s, items });
+}
+
+/** Keeps the pins marked as used, so they stay marked if they turn up again. */
 export async function clearPins(pageId: string) {
   const s = await getPinterest(pageId);
-  await writeJson(path(pageId), { ...s, items: [], message: "" });
+  await writeJson(path(pageId), { ...s, items: s.items.filter((p) => p.usedAt), message: "" });
 }

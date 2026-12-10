@@ -39,7 +39,15 @@ async function copyImage(src: string) {
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
 }
 
-function PinCard({ p, rank }: { p: PinItem; rank: number }) {
+// One mark at a time, so two quick clicks can't overwrite each other on the server.
+let markQueue: Promise<unknown> = Promise.resolve();
+function sendMark(pageId: string, id: string, used: boolean) {
+  markQueue = markQueue.then(() => post("/api/run", { pageId, action: "pinUse", id, used })).catch(() => undefined);
+  return markQueue;
+}
+
+function PinCard({ p, rank, pageId }: { p: PinItem; rank: number; pageId: string }) {
+  const [used, setUsed] = useState(!!p.usedAt);
   const images = p.images?.length ? p.images : p.image ? [p.image] : [];
   const [idx, setIdx] = useState(0);
   const [note, setNote] = useState("");
@@ -47,7 +55,14 @@ function PinCard({ p, rank }: { p: PinItem; rank: number }) {
   const label = (p.title || p.text || "").trim();
   const search = `https://www.pinterest.com/search/pins/?q=${encodeURIComponent(label.slice(0, 80) || p.query)}`;
 
+  function markUsed(v = true) {
+    if (used === v) return;
+    setUsed(v);
+    sendMark(pageId, p.id, v);
+  }
+
   async function onCopy() {
+    markUsed();
     setNote("Copying…");
     try {
       await copyImage(src);
@@ -57,6 +72,7 @@ function PinCard({ p, rank }: { p: PinItem; rank: number }) {
     }
   }
   async function onCopyText() {
+    markUsed();
     try {
       await navigator.clipboard.writeText([p.title, p.text].filter(Boolean).join("\n\n"));
       setNote("Text copied ✓");
@@ -66,12 +82,13 @@ function PinCard({ p, rank }: { p: PinItem; rank: number }) {
   }
 
   return (
-    <div className="pin">
+    <div className={`pin${used ? " used" : ""}`}>
       {src && (
         <a href={proxied(src)} target="_blank" rel="noreferrer" className="pinimg">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={src} alt={label.slice(0, 120)} loading="lazy" referrerPolicy="no-referrer" />
           <span className="pinrank">#{rank}</span>
+          {used && <span className="pinused">USED</span>}
           {images.length > 1 && <span className="pincount">{idx + 1}/{images.length}</span>}
         </a>
       )}
@@ -94,13 +111,19 @@ function PinCard({ p, rank }: { p: PinItem; rank: number }) {
         <div className="pinrow">
           {src && <button className="primary" onClick={onCopy}>Copy image</button>}
           {src && (
-            <a className="btn" href={proxied(src, true)} download>
+            <a className="btn" href={proxied(src, true)} download onClick={() => markUsed()}>
               Download
             </a>
           )}
           {label && <button onClick={onCopyText}>Copy text</button>}
         </div>
         {note && <div className="muted" style={{ fontSize: 12 }}>{note}</div>}
+        {used && (
+          <div className="pinusedrow">
+            <b>Used{p.usedAt ? ` ${new Date(p.usedAt).toLocaleDateString()}` : ""}</b>
+            <button onClick={() => { markUsed(false); setNote(""); }}>Unmark</button>
+          </div>
+        )}
         <div style={{ fontSize: 13 }}>
           {p.boardUrl && <a href={p.boardUrl} target="_blank" rel="noreferrer">Board: {p.board ?? "open"}</a>}
           {p.boardUrl && " · "}
@@ -133,6 +156,7 @@ export default function Pinterest({ pageId, data }: { pageId: string; data: Pint
   const [grp, setGrp] = useState("all");
   const [kw, setKw] = useState("all");
   const [media, setMedia] = useState<"all" | "video" | "photo">("all");
+  const [usedView, setUsedView] = useState<"all" | "new" | "used">("all");
   const [editing, setEditing] = useState(false);
 
   const list = useMemo(() => parseText(text), [text]);
@@ -155,7 +179,7 @@ export default function Pinterest({ pageId, data }: { pageId: string; data: Pint
   }
 
   async function clear() {
-    if (!confirm("Clear all saved pins?")) return;
+    if (!confirm("Clear the found pins? Pins marked as used are kept.")) return;
     setBusy("__clear");
     await post("/api/run", { pageId, action: "pinClear" });
     setMsg("");
@@ -173,7 +197,8 @@ export default function Pinterest({ pageId, data }: { pageId: string; data: Pint
       p.score >= min &&
       (grp === "all" || p.group === grp) &&
       (kw === "all" || p.query === kw) &&
-      (media === "all" || (media === "video") === p.video),
+      (media === "all" || (media === "video") === p.video) &&
+      (usedView === "all" || (usedView === "used") === !!p.usedAt),
   );
 
   return (
@@ -236,6 +261,11 @@ export default function Pinterest({ pageId, data }: { pageId: string; data: Pint
                 {m.label}
               </button>
             ))}
+            {(["all", "new", "used"] as const).map((m) => (
+              <button key={m} className={usedView === m ? "primary" : ""} onClick={() => setUsedView(m)}>
+                {m === "all" ? "New + used" : m === "new" ? "Not used" : `Used (${data.items.filter((x) => x.usedAt).length})`}
+              </button>
+            ))}
             {(["all", "photo", "video"] as const).map((m) => (
               <button key={m} className={media === m ? "primary" : ""} onClick={() => setMedia(m)}>
                 {m === "all" ? "Photo + video" : m === "photo" ? "Photos" : "Videos"}
@@ -261,7 +291,7 @@ export default function Pinterest({ pageId, data }: { pageId: string; data: Pint
           </p>
           <div className="pins">
             {shown.slice(0, 300).map((p, i) => (
-              <PinCard key={p.id} p={p} rank={i + 1} />
+              <PinCard key={p.id} p={p} rank={i + 1} pageId={pageId} />
             ))}
           </div>
           {shown.length > 300 && <p className="muted">Showing the top 300. Use the filters to see the rest.</p>}
