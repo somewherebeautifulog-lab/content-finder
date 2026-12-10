@@ -183,7 +183,7 @@ function SrDraftView({ d: first, pageId, onDelete }: { d: PostDraft; pageId: str
       )}
       {waiting && (
         <p className="muted" style={{ margin: "6px 0" }}>
-          <span className="spin" /> Drawing the image with Kie.ai… usually 1–3 minutes, sometimes longer. You can leave this page and come back.
+          <span className="spin" /> Drawing the image with Nano Banana 3 on Kie.ai… usually 1–3 minutes, sometimes longer. You can leave this page and come back.
         </p>
       )}
       {img?.state === "failed" && <p className="err" style={{ margin: "6px 0" }}>Image: {img.error}</p>}

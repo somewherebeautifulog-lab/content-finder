@@ -1,12 +1,12 @@
 import sharp from "sharp";
 
 /**
- * Kie.ai image generation (Nano Banana 2), ported from the SR pipeline's kie_rest_image.py,
+ * Kie.ai image generation (Nano Banana 3), ported from the SR pipeline's kie_rest_image.py,
  * and the logo stamp from its tools/stamp_logo.py.
  */
 const CREATE_URL = "https://api.kie.ai/api/v1/jobs/createTask";
 const RECORD_URL = "https://api.kie.ai/api/v1/jobs/recordInfo";
-export const SR_IMAGE_MODEL = process.env.SR_IMAGE_MODEL || "nano-banana-2";
+export const SR_IMAGE_MODEL = process.env.SR_IMAGE_MODEL || "nano-banana-3";
 const RESOLUTION = process.env.SR_IMAGE_RESOLUTION || "1K";
 
 const headers = () => ({ Authorization: `Bearer ${process.env.KIE_API_KEY}`, "Content-Type": "application/json" });
