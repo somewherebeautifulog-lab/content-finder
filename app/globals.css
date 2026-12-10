@@ -136,3 +136,5 @@ tr.usedrow img { opacity: .55; }
 .drafttext { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 13px; line-height: 1.45; background: #f9fafb; border-radius: 8px; padding: 10px; margin: 8px 0; max-height: 520px; overflow: auto; }
 .draftlist { margin: 4px 0 6px; padding-left: 18px; font-size: 13px; }
 .pin:has(.makepost) { grid-column: 1 / -1; }
+
+.srimg{display:block;width:100%;max-width:540px;height:auto;border-radius:8px;margin:8px 0;border:1px solid #0001}

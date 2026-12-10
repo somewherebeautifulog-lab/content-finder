@@ -31,6 +31,7 @@ export default function Drafts({ pageId, drafts }: { pageId: string; drafts: Pos
           <DraftView
             key={d.id}
             d={d}
+            pageId={pageId}
             onDelete={async () => {
               if (!confirm(`Delete “${d.title}”?`)) return;
               setGone(new Set([...gone, d.id]));

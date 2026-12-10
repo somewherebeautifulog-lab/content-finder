@@ -26,7 +26,25 @@ export interface PostDraft {
   costUsd: number;
   /** The model that wrote it. */
   model?: string;
+  /** Soundness Roots posts: caption, first comment and the generated image (from the SR pipeline). */
+  sr?: SrPart;
   createdAt: string;
+}
+
+export interface SrPart {
+  caption: string;
+  firstComment?: string;
+  /** The full image prompt sent to the image model. */
+  prompt: string;
+  image?: {
+    state: "waiting" | "done" | "failed";
+    taskId?: string;
+    startedAt: string;
+    error?: string;
+    note?: string;
+    /** Counts new images, so the browser shows the latest one. */
+    v: number;
+  };
 }
 
 /** The draft as text in the same shape as the board posts, for copying. */

@@ -3,11 +3,12 @@ import { collectJob, fetchOwnOnly, findPages, startViral, previewSearch, startAn
 import { addSpend } from "@/lib/store";
 import { clearPins, getPinterest, markPin, searchPins } from "@/lib/pinterest";
 import { deleteDraft, makePost, type Target } from "@/lib/postWriter";
+import { pollSrImage, rerollSrImage } from "@/lib/srWriter";
 import { STARTER_PAGES, getRadar, addWatch, markRadarPost, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
 
 export const maxDuration = 300;
 
-type Body = { pageId: string; url?: string; action: "makePost" | "draftDelete" | "pinSearch" | "pinClear" | "pinUse" | "radarUse" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; id?: string; used?: boolean; target?: string; kind?: "radar" | "pin"; note?: string };
+type Body = { pageId: string; url?: string; action: "makePost" | "draftDelete" | "srImage" | "srReroll" | "pinSearch" | "pinClear" | "pinUse" | "radarUse" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; id?: string; used?: boolean; target?: string; kind?: "radar" | "pin"; note?: string };
 
 /** Every step the app can start by hand. */
 export async function POST(request: Request) {
@@ -26,6 +27,10 @@ export async function POST(request: Request) {
       if (!source) return NextResponse.json({ error: "That post is no longer in the list" });
       return NextResponse.json(await makePost(b.pageId, (b.target ?? "HIM") as Target, source, b.note?.slice(0, 500)));
     }
+    case "srImage":
+      return NextResponse.json({ draft: await pollSrImage(b.pageId, b.id ?? "") });
+    case "srReroll":
+      return NextResponse.json({ draft: await rerollSrImage(b.pageId, b.id ?? "") });
     case "draftDelete":
       await deleteDraft(b.pageId, b.id ?? "");
       return NextResponse.json({ ok: true });

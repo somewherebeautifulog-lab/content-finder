@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { askJson, type Part } from "./llm";
 import { hasKie, kieJson } from "./kie";
+import { deleteSrImage, writeSrDraft } from "./srWriter";
 import { addSpend, getConfig, getSpend, readJson, writeJson } from "./store";
 
 import { TARGETS, type PostDraft, type Target } from "./postText";
@@ -16,6 +17,7 @@ export const getDrafts = (pageId: string) => readJson<PostDraft[]>(file(pageId),
 export async function deleteDraft(pageId: string, id: string) {
   const all = await getDrafts(pageId);
   await writeJson(file(pageId), all.filter((d) => d.id !== id));
+  if (all.find((d) => d.id === id)?.sr) await deleteSrImage(pageId, id);
 }
 
 const schema = z.object({
@@ -69,6 +71,38 @@ export async function makePost(
     .slice(0, 60)
     .map((d) => `- ${d.title} (${d.createdAt.slice(0, 10)})`)
     .join("\n");
+
+  if (target === "SR") {
+    if (!hasKie()) return { error: "Soundness Roots posts with images need KIE_API_KEY in Vercel." };
+    const srRecent = all
+      .filter((d) => d.target === "SR")
+      .slice(0, 60)
+      .map((d) => `- ${d.title} (${d.createdAt.slice(0, 10)}, layout ${d.layout.split(" ")[0]})`)
+      .join("\n");
+    const intro = `Today is ${new Date().toISOString().slice(0, 10)}.
+
+Recent Soundness Roots posts made in this app (newest first; avoid repeats and rotate layouts):
+${srRecent || "(none yet)"}
+
+${note ? `The owner's note: ${note}\n\n` : ""}The viral source post text:
+"""
+${source.text.slice(0, 4000)}
+"""
+${source.image ? "Its image is attached: read any text in it too." : "No image."}`;
+    const extra: Part[] = [];
+    if (source.image) {
+      const img = await imageBytes(source.image);
+      if (img) extra.push({ type: "image", data: img.data, mediaType: img.type });
+    }
+    try {
+      const draft = await writeSrDraft({ intro, parts: extra, source });
+      const fresh = await getDrafts(pageId);
+      await writeJson(file(pageId), [draft, ...fresh].slice(0, KEEP));
+      return { draft };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  }
 
   const parts: Part[] = [
     {
