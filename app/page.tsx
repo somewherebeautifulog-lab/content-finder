@@ -5,15 +5,17 @@ import Competitors from "@/components/Competitors";
 import IdeaCard from "@/components/IdeaCard";
 import JobBar from "@/components/JobBar";
 import PageLink from "@/components/PageLink";
+import Pinterest from "@/components/Pinterest";
 import Radar from "@/components/Radar";
 import Review from "@/components/Review";
 import SearchPlan from "@/components/SearchPlan";
 import { getCandidates, getConfig, getIdeas, getSpend, getState } from "@/lib/store";
 import { getRadar, ownGrades } from "@/lib/radar";
+import { getPinterest } from "@/lib/pinterest";
 import { walletBalance } from "@/lib/monid";
 import type { GroupStat } from "@/lib/types";
 
-const VIEWS = ["analysis", "viral", "topics", "found", "ideas", "used", "skipped"] as const;
+const VIEWS = ["analysis", "viral", "pinterest", "topics", "found", "ideas", "used", "skipped"] as const;
 type View = (typeof VIEWS)[number];
 
 function Groups({ title, rows }: { title: string; rows: GroupStat[] }) {
@@ -88,7 +90,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
     );
   }
 
-  const [ideas, state, candidates, radar] = await Promise.all([getIdeas(page.id), getState(page.id), getCandidates(page.id), getRadar(page.id)]);
+  const [ideas, state, candidates, radar, pins] = await Promise.all([getIdeas(page.id), getState(page.id), getCandidates(page.id), getRadar(page.id), getPinterest(page.id)]);
   const mine = ownGrades(state.ownPosts);
   const a = state.analysis;
   const running = !!state.job && (state.job.status === "collecting" || state.job.status === "writing");
@@ -115,12 +117,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   const allSteps: { v: View; n: number; name: string; done: boolean }[] = [
     { v: "analysis", n: 1, name: "My page", done: !!a },
     { v: "viral", n: 0, name: `Viral radar${radar.posts.length ? ` (${radar.posts.filter((p) => p.times >= 2).length})` : ""}`, done: false },
+    { v: "pinterest", n: 3, name: `Pinterest${pins.items.length ? ` (${pins.items.length})` : ""}`, done: false },
     { v: "topics", n: 2, name: "Topics", done: review || newIdeas.length > 0 },
     { v: "found", n: 3, name: `Found${review ? ` (${candidates.length})` : ""}`, done: false },
     { v: "ideas", n: 4, name: `Ideas (${newIdeas.length})`, done: false },
   ];
   // Simple mode: only your page and the viral radar.
-  const steps = allSteps.filter((s) => s.v === "analysis" || s.v === "viral").map((s) => ({ ...s, n: s.v === "analysis" ? 1 : 2 }));
+  const steps = allSteps.filter((s) => s.v === "analysis" || s.v === "viral" || s.v === "pinterest").map((s) => ({ ...s, n: s.v === "analysis" ? 1 : s.v === "viral" ? 2 : 3 }));
 
   return (
     <>
@@ -262,6 +265,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
         )}
 
         {view === "viral" && <Radar pageId={page.id} radar={radar} />}
+        {view === "pinterest" && <Pinterest pageId={page.id} data={pins} />}
 
         {view === "topics" && (
           <>
