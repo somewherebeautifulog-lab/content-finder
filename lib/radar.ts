@@ -20,6 +20,8 @@ export interface WatchPage {
   seen: { id: string; inter: number; at: string }[];
   lastScan?: string;
   error?: string;
+  /** Last scan: posts from the last 7 days we hold, how far back they go, and whether the read limit cut it short. */
+  cover?: { posts: number; back?: string; cut: boolean };
 }
 
 export interface RadarPost {
@@ -102,7 +104,7 @@ const BASELINE = 30; // posts used for a page's usual
 const KEEP_DAYS = 7;
 const FRESH_DAYS = 7; // keep paging until posts are older than this (the whole window the radar shows)
 const REFRESH_DAYS = 2; // re-read known posts this young, so their numbers stay current
-const MAX_READS = 25; // per page per scan: about 75 posts
+const MAX_READS = 80; // per page per scan: about 240 posts, enough for 7 days of a page posting 30+ a day
 const SEEN_KEEP = 150; // posts remembered per page
 const MIN_AUTHOR_INTER = 1000; // a search hit this big makes its page worth suggesting
 const FIND_LOCATION = "United States";
@@ -446,6 +448,9 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
         const next: RadarRun = { pageUrl: w.url, depth: run.depth + 1, done: false };
         job.runs.push(next);
         await start(next, () => postsRun(pageId, job.id, w.url, next.depth, cursor));
+      } else {
+        // Stopped: true when the limit, not the 7-day line or the page's end, stopped it.
+        w.cover = { posts: 0, cut: !!cursor && posts.length > 0 && !allKnown && oldest > fresh && run.depth >= MAX_READS };
       }
     }
     if (job.runs.some((x) => !x.done)) await sleep(3000);
@@ -471,6 +476,9 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
       w.usual = base.length >= 5 ? Math.max(1, Math.round(median(base))) : undefined;
       const errs = job.runs.filter((x) => norm(x.pageUrl) === norm(w.url) && x.error);
       w.error = errs.length && !w.seen.length ? errs[0].error : undefined;
+      const mine = r.posts.filter((p) => norm(p.pageUrl) === norm(w.url) && Date.parse(p.postedAt) > fresh);
+      const back = mine.length ? new Date(Math.min(...mine.map((p) => Date.parse(p.postedAt)))).toISOString() : undefined;
+      w.cover = { posts: mine.length, back, cut: !!w.cover?.cut };
     }
     const usual = new Map(r.watch.map((w) => [norm(w.url), w.usual]));
     r.posts = r.posts

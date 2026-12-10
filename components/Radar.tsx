@@ -126,6 +126,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
   const [video, setVideo] = useState<"all" | "video" | "photo">("all");
   const [usedView, setUsedView] = useState<"all" | "new" | "used">("all");
   const [url, setUrl] = useState("");
+  const [sort, setSort] = useState<"times" | "shares" | "inter">("times");
   const inFlight = useRef(false);
   const working = !!radar.job;
 
@@ -161,6 +162,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
       (video === "all" || (video === "video") === p.video) &&
       (usedView === "all" || (usedView === "used") === !!radar.used?.[p.id]),
   );
+  shown.sort((a, b) => (sort === "shares" ? b.shares - a.shares : sort === "inter" ? b.inter - a.inter : b.times - a.times));
   const usedCount = radar.posts.filter((p) => radar.used?.[p.id]).length;
   const usual = new Map(radar.watch.map((w) => [w.url, w.usual]));
 
@@ -258,6 +260,15 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
             </button>
           ))}
         </div>
+        <div className="chips" style={{ marginBottom: 6 }}>
+          <span className="muted">Best first by:</span>
+          {(["times", "shares", "inter"] as const).map((v) => (
+            <button key={v} className={`chip ${sort === v ? "on" : ""}`} onClick={() => setSort(v)}>
+              {v === "times" ? "× its page's usual" : v === "shares" ? "Most shares" : "Most interactions"}
+            </button>
+          ))}
+          <span className="muted">· {shown.length} posts</span>
+        </div>
         {shown.length ? (
           <table>
             <tbody>
@@ -299,6 +310,10 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
                   <a href={w.url} target="_blank" rel="noreferrer">{w.name || short(w.url)}</a>
                   <div className="muted">
                     {w.usual ? `usual ${fmt(w.usual)} interactions` : w.seen.length ? "learning its usual…" : "not read yet"}
+                    {w.cover &&
+                      (w.cover.cut
+                        ? ` · ${w.cover.posts} posts, only back to ${new Date(w.cover.back ?? Date.now()).toLocaleDateString()} (read limit)`
+                        : ` · ${w.cover.posts} posts in 7 days, all read ✓`)}
                     {w.error && ` · couldn't read: ${w.error}`}
                     {w.addedBy === "you" && " · added by you"}
                   </div>
