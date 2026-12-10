@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { askJson, type Part } from "./llm";
+import { hasKie, kieJson } from "./kie";
 import { addSpend, getConfig, getSpend, readJson, writeJson } from "./store";
 
 import { TARGETS, type PostDraft, type Target } from "./postText";
@@ -57,10 +58,10 @@ export async function makePost(
   note?: string,
 ): Promise<{ draft?: PostDraft; error?: string }> {
   if (!TARGETS[target]) return { error: "Choose HIM, SR or SW" };
-  if (!process.env.ANTHROPIC_API_KEY)
-    return { error: "The AI writer needs an Anthropic API key: add ANTHROPIC_API_KEY in Vercel → Project → Settings → Environment Variables, then redeploy." };
+  if (!hasKie() && !process.env.ANTHROPIC_API_KEY)
+    return { error: "The AI writer needs a key: add KIE_API_KEY (your Kie.ai key) in Vercel → Project → Settings → Environment Variables, then redeploy." };
   const [cfg, spend, all] = await Promise.all([getConfig(), getSpend(), getDrafts(pageId)]);
-  if (cfg.monthlyCapUsd - spend.totalUsd < EST_USD) return { error: "Monthly cap reached. Raise it in Settings." };
+  if (!hasKie() && cfg.monthlyCapUsd - spend.totalUsd < EST_USD) return { error: "Monthly cap reached. Raise it in Settings." };
 
   const recent = all
     .filter((d) => d.target === target)
@@ -91,7 +92,10 @@ ${source.image ? "Its image is attached: read any text in it too." : "No image."
   }
 
   try {
-    const { data, costUsd } = await askJson({ model: cfg.aiModel, effort: cfg.aiReasoning, schema, parts, maxTokens: 16000 });
+    // Kie.ai bills in its own credits, so its cost isn't counted here.
+    const { data, costUsd } = hasKie()
+      ? { ...(await kieJson({ schema, parts, maxTokens: 16000 })), costUsd: 0 }
+      : await askJson({ model: cfg.aiModel, effort: cfg.aiReasoning, schema, parts, maxTokens: 16000 });
     const draft: PostDraft = { ...data, subheadline: data.subheadline || undefined, closing: data.closing || undefined, spacing: data.spacing || undefined, similarTo: data.similarTo || undefined, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, target, source, costUsd, createdAt: new Date().toISOString() };
     await addSpend([{ kind: "ai", usd: costUsd, note: `post for ${target}` }]);
     const fresh = await getDrafts(pageId);
