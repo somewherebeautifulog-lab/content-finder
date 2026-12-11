@@ -1,0 +1,79 @@
+import { get, put } from "@vercel/blob";
+import type { Platform } from "./niches";
+
+/** All data lives in a private Vercel Blob store as small JSON files. */
+export async function readJson<T>(path: string, fallback: T): Promise<T> {
+  try {
+    const res = await get(path, { access: "private", useCache: false });
+    if (!res || !res.stream) return fallback;
+    return JSON.parse(await new Response(res.stream).text()) as T;
+  } catch (err) {
+    if (err instanceof Error && /not.?found/i.test(err.name + err.message)) return fallback;
+    throw err;
+  }
+}
+
+export async function writeJson(path: string, value: unknown): Promise<void> {
+  await put(path, JSON.stringify(value), {
+    access: "private",
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    contentType: "application/json",
+    cacheControlMaxAge: 60,
+  });
+}
+
+export interface FeedItem {
+  id: string;
+  platform: Platform;
+  url: string;
+  text: string;
+  image?: string;
+  video?: boolean;
+  author: string;
+  authorUrl?: string;
+  postedAt?: string;
+  likes: number;
+  comments: number;
+  shares: number;
+  views?: number;
+  /** Engagement used for ranking on its platform. */
+  score: number;
+  /** Facebook only: times its Page's usual. */
+  times?: number;
+  /** Where it was found: hashtag, subreddit, search or Page. */
+  via: string;
+  foundAt: string;
+}
+
+export interface NicheFeed {
+  updatedAt?: string;
+  items: FeedItem[];
+}
+export const feedPath = (slug: string) => `feed/${slug}.json`;
+export const getFeed = (slug: string) => readJson<NicheFeed>(feedPath(slug), { items: [] });
+
+export interface FbPage {
+  url: string;
+  name: string;
+  /** Interactions of its recent posts, newest first (for the Page's usual). */
+  seen: { id: string; inter: number }[];
+  addedAt: string;
+}
+export interface NicheState {
+  pages: FbPage[];
+  lastFind?: string;
+  lastPins?: string;
+}
+export const statePath = (slug: string) => `state/${slug}.json`;
+export const getNicheState = (slug: string) => readJson<NicheState>(statePath(slug), { pages: [] });
+
+export interface Spend {
+  month: string;
+  usd: number;
+  runs: number;
+}
+export const monthKey = (d = new Date()) => d.toISOString().slice(0, 7);
+export const getSpend = () => readJson<Spend>(`spend/${monthKey()}.json`, { month: monthKey(), usd: 0, runs: 0 });
+export const saveSpend = (s: Spend) => writeJson(`spend/${s.month}.json`, s);
+export const MONTHLY_CAP = Number(process.env.MONTHLY_CAP_USD || 30);
