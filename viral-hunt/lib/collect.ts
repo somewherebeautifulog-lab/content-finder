@@ -69,10 +69,8 @@ const fbUrl = (u: string) => (/^https?:/.test(u) ? u : `https://www.facebook.com
 function spec(t: Task, key: string) {
   const tag = "viral-hunt";
   switch (t.kind) {
-    case "fbFind": {
-      const d = (x: number) => new Date(x).toISOString().slice(0, 10);
-      return { provider: "anyapi", endpoint: "/facebook.search_posts", input: { body: { query: t.query, route: "dolphin", limit: 20, startDate: d(Date.now() - 14 * DAY), endDate: d(Date.now()), location: "United States", max_cost_usd: 0.02 } }, maxCost: 0.021, tag, idempotencyKey: key };
-    }
+    case "fbFind":
+      return { provider: "litescrape", endpoint: "/facebook/search-pages", input: { queryParams: { query: t.query, limit: 15, country: "US" } }, maxCost: 0.0002, tag, idempotencyKey: key };
     case "fbPage":
       return { provider: "scrapecreators", endpoint: "/facebook/profile-posts", input: { queryParams: { url: fbUrl(t.url), ...(t.cursor ? { cursor: t.cursor } : {}) } }, maxCost: 0.003, tag, idempotencyKey: key };
     case "ig":
@@ -195,11 +193,17 @@ function pinPosts(r: MonidRun, query: string): FeedItem[] {
   });
 }
 
-function fbAuthors(r: MonidRun): { url: string; name: string; inter: number; text: string }[] {
-  const items = (Array.isArray(data(r).items) ? data(r).items : []) as Obj[];
-  return items
-    .map((i) => ({ url: s(i.authorUrl), name: s(i.authorName), inter: n(i.reactionCount) + n(i.commentCount) + n(i.shareCount), text: s(i.text) }))
-    .filter((a) => /facebook\.com\//.test(a.url) && !/\/groups\//.test(a.url) && ok(a.text));
+/** Page types that post content to a wide audience; shops, brands, bands, churches and politicians are skipped. */
+const SKIP_CATEGORY = /shop|store|brand|product|musician|band|cinema|theater|video game|games\/toys|app page|software|restaurant|cafe|school|college|university|church|relig|politic|government|party|clothing|company|business|retail|local|service|agency|hotel|real estate|bank|hospital|clinic|gift|boutique|salon|event|festival/i;
+const MIN_PAGE_LIKES = 100_000;
+
+function fbFoundPages(r: MonidRun): { url: string; name: string; likes: number }[] {
+  const rows = (Array.isArray(out(r).pages) ? out(r).pages : []) as Obj[];
+  return rows.flatMap((p) => {
+    const alias = s(p.page_alias), id = s(p.page_id), likes = n(p.likes);
+    if ((!alias && !id) || likes < MIN_PAGE_LIKES || SKIP_CATEGORY.test(s(p.category)) || !english(s(p.name))) return [];
+    return [{ url: alias ? `https://www.facebook.com/${alias}` : `https://www.facebook.com/profile.php?id=${id}`, name: s(p.name), likes }];
+  });
 }
 
 // ---------- the job ----------
@@ -209,9 +213,12 @@ async function buildJob(): Promise<Job> {
   const now = Date.now();
   NICHES.forEach((niche, i) => {
     const st = states[i];
-    const needFind = st.pages.length < PAGES_PER_NICHE - 2 || !st.lastFind || now - Date.parse(st.lastFind) > FIND_EVERY_DAYS * DAY;
+    const needFind = (niche.fbPages?.length ?? 0) < PAGES_PER_NICHE && (st.pages.length < PAGES_PER_NICHE - 2 || !st.lastFind || now - Date.parse(st.lastFind) > FIND_EVERY_DAYS * DAY);
     if (needFind) for (const q of niche.fbFind) tasks.push({ kind: "fbFind", niche: niche.slug, query: q });
-    for (const p of st.pages) tasks.push({ kind: "fbPage", niche: niche.slug, url: p.url, depth: 0 });
+    // Fixed Pages first, then the ones found by search.
+    const fixed = (niche.fbPages ?? []).map(fbUrl);
+    const urls = [...fixed, ...st.pages.map((p) => p.url).filter((u) => !fixed.some((f) => norm(f) === norm(u)))];
+    for (const url of urls) tasks.push({ kind: "fbPage", niche: niche.slug, url, depth: 0 });
     for (const tag of niche.igTags) tasks.push({ kind: "ig", niche: niche.slug, tag });
     for (const sub of niche.subreddits) tasks.push({ kind: "reddit", niche: niche.slug, sub });
     tasks.push({ kind: "x", niche: niche.slug, query: niche.x });
@@ -286,10 +293,8 @@ export async function tick(budgetMs = 180_000): Promise<{ message: string; job?:
       if (t.kind === "fbFind") {
         st.lastFind = new Date().toISOString();
         const have = new Set(st.pages.map((p) => norm(p.url)));
-        const topic = nicheBySlug(t.niche)?.topic;
-        for (const a of fbAuthors(r).sort((x, y) => y.inter - x.inter)) {
-          if (st.pages.length >= PAGES_PER_NICHE || have.has(norm(a.url)) || a.inter < 200) continue;
-          if (topic && !topic.test(a.text)) continue;
+        for (const a of fbFoundPages(r).sort((x, y) => y.likes - x.likes)) {
+          if (st.pages.length >= PAGES_PER_NICHE || have.has(norm(a.url)) || st.dropped?.includes(norm(a.url))) continue;
           have.add(norm(a.url));
           st.pages.push({ url: a.url, name: a.name, seen: [], addedAt: new Date().toISOString(), v: PAGE_VERSION, checked: 0, hits: 0 });
           job.tasks.push({ kind: "fbPage", niche: t.niche, url: a.url, depth: 0 });
@@ -297,7 +302,12 @@ export async function tick(budgetMs = 180_000): Promise<{ message: string; job?:
         }
       } else if (t.kind === "fbPage") {
         const posts = fbPosts(r, t.url);
-        const page = st.pages.find((p) => norm(p.url) === norm(t.url));
+        let page = st.pages.find((p) => norm(p.url) === norm(t.url));
+        const isFixed = (nicheBySlug(t.niche)?.fbPages ?? []).some((f) => norm(fbUrl(f)) === norm(t.url));
+        if (!page && isFixed) {
+          page = { url: t.url, name: "", seen: [], addedAt: new Date().toISOString(), v: PAGE_VERSION, fixed: true };
+          st.pages.push(page);
+        }
         if (page) {
           // A Page that mostly posts about something else is dropped (checked on its first posts).
           const topic = nicheBySlug(t.niche)?.topic;
@@ -306,8 +316,10 @@ export async function tick(budgetMs = 180_000): Promise<{ message: string; job?:
             page.checked = (page.checked ?? 0) + 1;
             if (topic.test(p.text)) page.hits = (page.hits ?? 0) + 1;
           }
-          if ((page.checked ?? 0) >= 6 && (page.hits ?? 0) / (page.checked ?? 1) < 0.34) {
+          const checked = page.checked ?? 0, hits = page.hits ?? 0;
+          if (!page.fixed && ((checked >= 3 && hits === 0) || (checked >= 6 && hits / checked < 0.34))) {
             st.pages = st.pages.filter((x) => x !== page);
+            st.dropped = [...(st.dropped ?? []), norm(page.url)].slice(-200);
             continue;
           }
           const seen = new Map(page.seen.map((x) => [x.id, x.inter]));

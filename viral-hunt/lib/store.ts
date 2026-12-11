@@ -64,10 +64,14 @@ export interface FbPage {
   /** Posts checked against the niche's topic words, and how many matched. */
   checked?: number;
   hits?: number;
+  /** One of the niche's fixed Pages: never dropped. */
+  fixed?: boolean;
 }
-export const PAGE_VERSION = 2;
+export const PAGE_VERSION = 3;
 export interface NicheState {
   pages: FbPage[];
+  /** Pages dropped for being off topic, so they are not picked again. */
+  dropped?: string[];
   lastFind?: string;
   lastPins?: string;
 }

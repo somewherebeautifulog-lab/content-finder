@@ -3,7 +3,9 @@ export interface Niche {
   slug: string;
   name: string;
   emoji: string;
-  /** Facebook searches used to find Pages in the niche (Pages are then read every day). */
+  /** Facebook Pages always followed for this niche (links or handles). */
+  fbPages?: string[];
+  /** Facebook Page-name searches used to find Pages in the niche (Pages are then read every day). */
   fbFind: string[];
   igTags: string[];
   subreddits: string[];
@@ -19,7 +21,7 @@ const X_TAIL = "lang:en -filter:replies";
 export const NICHES: Niche[] = [
   {
     slug: "nostalgia", name: "Nostalgia", emoji: "📻",
-    fbFind: ["remember when", "grew up in the 70s", "who remembers this"],
+    fbFind: ["nostalgia", "remember when", "good old days", "vintage america", "retro"],
     igTags: ["nostalgia", "80skids", "90snostalgia"],
     subreddits: ["nostalgia", "OldSchoolCool", "90s"],
     x: `(nostalgia OR "remember when" OR "grew up") min_faves:500 ${X_TAIL}`,
@@ -28,7 +30,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "heartwarming", name: "Heartwarming", emoji: "💛",
-    fbFind: ["heartwarming story", "act of kindness", "rescued and"],
+    fbFind: ["heartwarming", "wholesome", "kindness", "faith in humanity", "feel good stories"],
     igTags: ["wholesome", "kindness", "goodnews"],
     subreddits: ["MadeMeSmile", "HumansBeingBros", "wholesome"],
     x: `(heartwarming OR wholesome OR kindness) min_faves:500 ${X_TAIL}`,
@@ -37,7 +39,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "pets", name: "Pets", emoji: "🐾",
-    fbFind: ["dog lovers", "cat lovers", "rescue dog"],
+    fbFind: ["dog lovers", "cat lovers", "puppies", "funny cats", "dogs"],
     igTags: ["dogsofinstagram", "catsofinstagram", "puppylove"],
     subreddits: ["aww", "cats", "dogs"],
     x: `(dog OR cat OR puppy OR kitten) min_faves:2000 filter:media ${X_TAIL}`,
@@ -46,7 +48,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "parenting", name: "Parenting & Grandparents", emoji: "👨‍👩‍👧",
-    fbFind: ["parenting tips", "mom life", "grandma"],
+    fbFind: ["parenting", "mom life", "grandparents", "dad life", "moms"],
     igTags: ["momlife", "parentingtips", "grandparents"],
     subreddits: ["Parenting", "Mommit", "daddit"],
     x: `(parenting OR toddler OR "my kids") min_faves:1000 ${X_TAIL}`,
@@ -55,7 +57,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "home", name: "Home, DIY & Cleaning", emoji: "🧽",
-    fbFind: ["cleaning hack", "life hack", "home tips"],
+    fbFind: ["cleaning hacks", "home hacks", "life hacks", "diy", "home decor"],
     igTags: ["cleaninghacks", "homehacks", "diyhome"],
     subreddits: ["CleaningTips", "lifehacks", "DIY"],
     x: `("cleaning hack" OR lifehack OR "life hack") min_faves:300 ${X_TAIL}`,
@@ -64,7 +66,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "recipes", name: "Recipes & Food", emoji: "🍲",
-    fbFind: ["easy recipe", "dinner recipe", "grandma's recipe"],
+    fbFind: ["recipes", "easy recipes", "cooking", "tasty", "dinner ideas"],
     igTags: ["easyrecipes", "dinnerideas", "comfortfood"],
     subreddits: ["recipes", "Cooking", "food"],
     x: `(recipe OR dinner OR baking) min_faves:1000 filter:media ${X_TAIL}`,
@@ -73,7 +75,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "health", name: "Health & Wellness", emoji: "🌿",
-    fbFind: ["health tips", "signs your body", "doctors say"],
+    fbFind: ["health tips", "healthy living", "natural remedies", "wellness", "healthy"],
     igTags: ["healthtips", "wellness", "healthyhabits"],
     subreddits: ["HealthyFood", "sleep", "nutrition"],
     x: `("health tips" OR wellness OR "healthy habits") min_faves:300 ${X_TAIL}`,
@@ -82,7 +84,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "humour", name: "Humour", emoji: "😂",
-    fbFind: ["funny memes", "so relatable", "hilarious"],
+    fbFind: ["funny", "memes", "humor", "jokes", "funny videos"],
     igTags: ["funnymemes", "relatablememes", "humor"],
     subreddits: ["funny", "memes", "me_irl"],
     x: `(funny OR lol OR relatable) min_faves:5000 ${X_TAIL}`,
@@ -91,7 +93,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "life", name: "Relationships & Life Lessons", emoji: "💬",
-    fbFind: ["life lessons", "relationship advice", "wise words"],
+    fbFind: ["life lessons", "quotes", "relationships", "motivation", "wisdom"],
     igTags: ["lifelessons", "relationshipquotes", "wisdom"],
     subreddits: ["GetMotivated", "LifeProTips", "relationship_advice"],
     x: `("life lesson" OR relationships OR "life advice") min_faves:1000 ${X_TAIL}`,
@@ -100,7 +102,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "facts", name: "Viral Facts & History", emoji: "🧠",
-    fbFind: ["did you know", "history facts", "fun fact"],
+    fbFind: ["history", "facts", "did you know", "amazing facts", "history pictures"],
     igTags: ["didyouknow", "history", "funfacts"],
     subreddits: ["todayilearned", "interestingasfuck", "history"],
     x: `("did you know" OR "fun fact" OR "on this day") min_faves:1000 ${X_TAIL}`,
@@ -109,7 +111,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "gardening", name: "Gardening", emoji: "🌱",
-    fbFind: ["gardening tips", "garden hack", "grow your own"],
+    fbFind: ["gardening", "garden", "gardening tips", "homesteading", "houseplants"],
     igTags: ["gardening", "gardeningtips", "homestead"],
     subreddits: ["gardening", "vegetablegardening", "homestead"],
     x: `(gardening OR garden OR homestead) min_faves:500 ${X_TAIL}`,
@@ -118,7 +120,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "nature", name: "Nature & Animals", emoji: "🦊",
-    fbFind: ["wildlife", "amazing animals", "nature lovers"],
+    fbFind: ["wildlife", "animals", "nature", "wild animals", "earth"],
     igTags: ["wildlife", "naturephotography", "animals"],
     subreddits: ["Awwducational", "AnimalsBeingBros", "wildlifephotography"],
     x: `(wildlife OR nature OR animals) min_faves:2000 filter:media ${X_TAIL}`,
@@ -127,7 +129,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "entertainment", name: "Entertainment", emoji: "🎬",
-    fbFind: ["celebrity news", "new movie", "tv show"],
+    fbFind: ["celebrity news", "movies", "entertainment news", "tv shows", "hollywood"],
     igTags: ["celebrity", "movies", "tvshows"],
     subreddits: ["entertainment", "movies", "television"],
     x: `(movie OR celebrity OR trailer OR "tv show") min_faves:5000 ${X_TAIL}`,
@@ -136,7 +138,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "sports", name: "Sports", emoji: "🏈",
-    fbFind: ["nfl", "nba highlights", "sports news"],
+    fbFind: ["nfl", "nba", "sports", "football", "sports highlights"],
     igTags: ["sports", "nfl", "nba"],
     subreddits: ["sports", "nfl", "nba"],
     x: `(NFL OR NBA OR MLB OR soccer) min_faves:5000 ${X_TAIL}`,
@@ -145,7 +147,7 @@ export const NICHES: Niche[] = [
   },
   {
     slug: "news", name: "News", emoji: "📰",
-    fbFind: ["breaking news", "news today", "just in"],
+    fbFind: ["news", "breaking news", "daily news", "usa news", "world news"],
     igTags: ["news", "breakingnews", "goodnews"],
     subreddits: ["news", "UpliftingNews", "nottheonion"],
     x: `(breaking OR "just in") min_faves:5000 ${X_TAIL}`,
