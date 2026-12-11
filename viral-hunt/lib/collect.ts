@@ -251,11 +251,11 @@ function mergeFeed(feed: NicheFeed, items: FeedItem[], pages: Set<string>): Nich
 }
 
 /** Works through today's tasks for about budgetMs. */
-export async function tick(budgetMs = 180_000, fresh = false): Promise<{ message: string; job?: Job }> {
+export async function tick(budgetMs = 180_000, restart = false): Promise<{ message: string; job?: Job }> {
   const t0 = Date.now();
   if (!process.env.MONID_API_KEY) return { message: "MONID_API_KEY is not set" };
   let job = await getJob();
-  if (!job || job.date !== today() || (fresh && !job.tasks.length)) job = await buildJob();
+  if (!job || job.date !== today() || (restart && !job.tasks.length)) job = await buildJob();
   if (!job.tasks.length) return { message: `Done for ${job.date}`, job };
   const spend = await getSpend();
 
