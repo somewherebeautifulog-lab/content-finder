@@ -28,6 +28,7 @@ export interface Job {
 
 const DAY = 864e5;
 const PAGES_PER_NICHE = 10;
+const MIN_FIXED = 5;
 const FIND_EVERY_DAYS = 14;
 const PINS_EVERY_DAYS = 3;
 const KEEP_DAYS = 7;
@@ -213,11 +214,13 @@ async function buildJob(): Promise<Job> {
   const now = Date.now();
   NICHES.forEach((niche, i) => {
     const st = states[i];
-    const needFind = (niche.fbPages?.length ?? 0) < PAGES_PER_NICHE && (st.pages.length < PAGES_PER_NICHE - 2 || !st.lastFind || now - Date.parse(st.lastFind) > FIND_EVERY_DAYS * DAY);
+    // With enough hand-picked Pages, the niche follows only those.
+    const handPicked = (niche.fbPages?.length ?? 0) >= MIN_FIXED;
+    const needFind = !handPicked && (st.pages.length < PAGES_PER_NICHE - 2 || !st.lastFind || now - Date.parse(st.lastFind) > FIND_EVERY_DAYS * DAY);
     if (needFind) for (const q of niche.fbFind) tasks.push({ kind: "fbFind", niche: niche.slug, query: q });
     // Fixed Pages first, then the ones found by search.
     const fixed = (niche.fbPages ?? []).map(fbUrl);
-    const urls = [...fixed, ...st.pages.map((p) => p.url).filter((u) => !fixed.some((f) => norm(f) === norm(u)))];
+    const urls = handPicked ? fixed : [...fixed, ...st.pages.map((p) => p.url).filter((u) => !fixed.some((f) => norm(f) === norm(u)))];
     for (const url of urls) tasks.push({ kind: "fbPage", niche: niche.slug, url, depth: 0 });
     for (const tag of niche.igTags) tasks.push({ kind: "ig", niche: niche.slug, tag });
     for (const sub of niche.subreddits) tasks.push({ kind: "reddit", niche: niche.slug, sub });
@@ -248,11 +251,11 @@ function mergeFeed(feed: NicheFeed, items: FeedItem[], pages: Set<string>): Nich
 }
 
 /** Works through today's tasks for about budgetMs. */
-export async function tick(budgetMs = 180_000): Promise<{ message: string; job?: Job }> {
+export async function tick(budgetMs = 180_000, fresh = false): Promise<{ message: string; job?: Job }> {
   const t0 = Date.now();
   if (!process.env.MONID_API_KEY) return { message: "MONID_API_KEY is not set" };
   let job = await getJob();
-  if (!job || job.date !== today()) job = await buildJob();
+  if (!job || job.date !== today() || (fresh && !job.tasks.length)) job = await buildJob();
   if (!job.tasks.length) return { message: `Done for ${job.date}`, job };
   const spend = await getSpend();
 
@@ -347,7 +350,8 @@ export async function tick(budgetMs = 180_000): Promise<{ message: string; job?:
 
   // Save what changed.
   for (const [slug, items] of newItems) {
-    const pages = new Set((await stateOf(slug)).pages.map((p) => norm(p.url)));
+    const fixed = nicheBySlug(slug)?.fbPages ?? [];
+    const pages = new Set(fixed.length >= MIN_FIXED ? fixed.map((f) => norm(fbUrl(f))) : (await stateOf(slug)).pages.map((p) => norm(p.url)));
     feeds.set(slug, mergeFeed(await feedOf(slug), items.filter((i) => i.platform !== "facebook" || pages.has(norm(i.authorUrl ?? ""))), pages));
   }
   if (!job.tasks.length) job.finishedAt = new Date().toISOString();

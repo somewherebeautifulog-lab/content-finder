@@ -10,5 +10,6 @@ export async function GET(request: Request) {
   if (!secret || (request.headers.get("authorization") !== `Bearer ${secret}` && key !== secret)) {
     return new Response("Unauthorized", { status: 401 });
   }
-  return NextResponse.json(await tick());
+  // ?fresh=1 starts a new run today once the current one is done.
+  return NextResponse.json(await tick(180_000, new URL(request.url).searchParams.get("fresh") === "1"));
 }
