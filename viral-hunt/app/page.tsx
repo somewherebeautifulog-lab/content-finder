@@ -99,7 +99,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<SP>
   return (
     <main>
       <header>
-        <h1>Viral Radar</h1>
+        <h1>Viral Hunt</h1>
         <p className="sub">Today&apos;s most viral posts by niche, from Facebook, Instagram, Reddit, X and Pinterest. Free, updated every morning.</p>
       </header>
 

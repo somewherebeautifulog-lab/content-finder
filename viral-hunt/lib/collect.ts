@@ -67,7 +67,7 @@ const fbUrl = (u: string) => (/^https?:/.test(u) ? u : `https://www.facebook.com
 
 // ---------- running one task ----------
 function spec(t: Task, key: string) {
-  const tag = "viral-radar";
+  const tag = "viral-hunt";
   switch (t.kind) {
     case "fbFind": {
       const d = (x: number) => new Date(x).toISOString().slice(0, 10);
