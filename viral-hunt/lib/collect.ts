@@ -1,6 +1,6 @@
 import { getRun, isTerminal, runError, startRun, type MonidRun } from "./monid";
-import { AGE_BY_FOUND, NICHES, type Platform } from "./niches";
-import { feedPath, getFeed, getNicheState, getSpend, MONTHLY_CAP, readJson, saveSpend, statePath, writeJson, type FbPage, type FeedItem, type NicheFeed, type NicheState } from "./store";
+import { AGE_BY_FOUND, NICHES, nicheBySlug, type Platform } from "./niches";
+import { PAGE_VERSION, feedPath, getFeed, getNicheState, getSpend, MONTHLY_CAP, readJson, saveSpend, statePath, writeJson, type FbPage, type FeedItem, type NicheFeed, type NicheState } from "./store";
 
 /**
  * The daily collection. A schedule calls tick() every 15 minutes in a morning window; each call
@@ -44,7 +44,7 @@ type Obj = Record<string, unknown>;
 const n = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : typeof v === "string" ? parseFloat(v.replace(/[^\d.]/g, "")) || 0 : 0);
 const s = (v: unknown) => (typeof v === "string" ? v : "");
 
-const POLITICS = /\b(trump|biden|harris|obama|democrats?|republicans?|gop|maga|liberals?|conservatives?|congress|senate|election|vote|voters|white house|putin|zelensky|netanyahu|gaza|israel|hamas|immigration|ice raids?|abortion)\b/i;
+const POLITICS = /\b(trump|biden|harris|obama|vance|newsom|democrats?|republicans?|gop|maga|liberals?|leftists?|conservatives?|congress|senate|senator|election|vote|voters|white house|president|governor|politic\w*|government|putin|zelensky|netanyahu|gaza|israel|hamas|immigra\w*|migrants?|refugees?|deport\w*|border|ice raids?|abortion|amurrica|woke|socialis\w*|communis\w*|fascis\w*|nazis?|muslims?|islam\w*)\b/i;
 const EN = new Set("the and you your to of a in is it that for my me we our this with be are was have not but when what all they so love life who just one do can will how".split(" "));
 function english(text: string): boolean {
   const t = text.slice(0, 400);
@@ -195,7 +195,7 @@ function pinPosts(r: MonidRun, query: string): FeedItem[] {
   });
 }
 
-function fbAuthors(r: MonidRun): { url: string; name: string; inter: number }[] {
+function fbAuthors(r: MonidRun): { url: string; name: string; inter: number; text: string }[] {
   const items = (Array.isArray(data(r).items) ? data(r).items : []) as Obj[];
   return items
     .map((i) => ({ url: s(i.authorUrl), name: s(i.authorName), inter: n(i.reactionCount) + n(i.commentCount) + n(i.shareCount), text: s(i.text) }))
@@ -225,8 +225,9 @@ async function buildJob(): Promise<Job> {
 
 const taskKey = (t: Task) => `${t.kind}:${t.niche}:${"url" in t ? `${norm(t.url)}:${t.depth}` : "tag" in t ? t.tag : "sub" in t ? t.sub : t.query}`;
 
-function mergeFeed(feed: NicheFeed, items: FeedItem[]): NicheFeed {
-  const map = new Map(feed.items.map((i) => [i.id, i]));
+function mergeFeed(feed: NicheFeed, items: FeedItem[], pages: Set<string>): NicheFeed {
+  // Facebook posts stay only while their Page is still followed.
+  const map = new Map(feed.items.filter((i) => i.platform !== "facebook" || pages.has(norm(i.authorUrl ?? ""))).map((i) => [i.id, i]));
   for (const it of items) {
     const old = map.get(it.id);
     map.set(it.id, old ? { ...old, ...it, foundAt: old.foundAt } : it);
@@ -285,10 +286,12 @@ export async function tick(budgetMs = 180_000): Promise<{ message: string; job?:
       if (t.kind === "fbFind") {
         st.lastFind = new Date().toISOString();
         const have = new Set(st.pages.map((p) => norm(p.url)));
+        const topic = nicheBySlug(t.niche)?.topic;
         for (const a of fbAuthors(r).sort((x, y) => y.inter - x.inter)) {
           if (st.pages.length >= PAGES_PER_NICHE || have.has(norm(a.url)) || a.inter < 200) continue;
+          if (topic && !topic.test(a.text)) continue;
           have.add(norm(a.url));
-          st.pages.push({ url: a.url, name: a.name, seen: [], addedAt: new Date().toISOString() });
+          st.pages.push({ url: a.url, name: a.name, seen: [], addedAt: new Date().toISOString(), v: PAGE_VERSION, checked: 0, hits: 0 });
           job.tasks.push({ kind: "fbPage", niche: t.niche, url: a.url, depth: 0 });
           job.total++;
         }
@@ -296,6 +299,17 @@ export async function tick(budgetMs = 180_000): Promise<{ message: string; job?:
         const posts = fbPosts(r, t.url);
         const page = st.pages.find((p) => norm(p.url) === norm(t.url));
         if (page) {
+          // A Page that mostly posts about something else is dropped (checked on its first posts).
+          const topic = nicheBySlug(t.niche)?.topic;
+          const known = new Set(page.seen.map((x) => x.id));
+          for (const p of posts) if (topic && !known.has(p.id)) {
+            page.checked = (page.checked ?? 0) + 1;
+            if (topic.test(p.text)) page.hits = (page.hits ?? 0) + 1;
+          }
+          if ((page.checked ?? 0) >= 6 && (page.hits ?? 0) / (page.checked ?? 1) < 0.34) {
+            st.pages = st.pages.filter((x) => x !== page);
+            continue;
+          }
           const seen = new Map(page.seen.map((x) => [x.id, x.inter]));
           for (const p of posts) seen.set(p.id, p.inter);
           page.seen = [...seen].map(([id, inter]) => ({ id, inter })).slice(-30);
@@ -320,7 +334,10 @@ export async function tick(budgetMs = 180_000): Promise<{ message: string; job?:
   }
 
   // Save what changed.
-  for (const [slug, items] of newItems) feeds.set(slug, mergeFeed(await feedOf(slug), items));
+  for (const [slug, items] of newItems) {
+    const pages = new Set((await stateOf(slug)).pages.map((p) => norm(p.url)));
+    feeds.set(slug, mergeFeed(await feedOf(slug), items.filter((i) => i.platform !== "facebook" || pages.has(norm(i.authorUrl ?? ""))), pages));
+  }
   if (!job.tasks.length) job.finishedAt = new Date().toISOString();
   await Promise.all([
     ...[...feeds].map(([slug, f]) => writeJson(feedPath(slug), f)),

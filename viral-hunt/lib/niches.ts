@@ -10,6 +10,8 @@ export interface Niche {
   /** X search (advanced syntax). */
   x: string;
   pins: string[];
+  /** Words a post in this niche usually has. Used to pick Facebook Pages and to drop Pages that drift off topic. */
+  topic: RegExp;
 }
 
 const X_TAIL = "lang:en -filter:replies";
@@ -22,6 +24,7 @@ export const NICHES: Niche[] = [
     subreddits: ["nostalgia", "OldSchoolCool", "90s"],
     x: `(nostalgia OR "remember when" OR "grew up") min_faves:500 ${X_TAIL}`,
     pins: ["80s nostalgia", "retro memories", "vintage kitchen"],
+    topic: /\b(remember|grew up|back in the day|childhood|(19)?[5-9]0s|old[- ]school|vintage|retro|nostalgi|those days|years ago|throwback|classic|used to)/i,
   },
   {
     slug: "heartwarming", name: "Heartwarming", emoji: "💛",
@@ -30,6 +33,7 @@ export const NICHES: Niche[] = [
     subreddits: ["MadeMeSmile", "HumansBeingBros", "wholesome"],
     x: `(heartwarming OR wholesome OR kindness) min_faves:500 ${X_TAIL}`,
     pins: ["wholesome quotes", "kindness quotes", "heartwarming stories"],
+    topic: /\b(kind|kindness|heart|wholesome|rescued|hero|tears|grateful|thank|stranger|surprise|reunion|humanity|touching|smile|caring|hug)/i,
   },
   {
     slug: "pets", name: "Pets", emoji: "🐾",
@@ -38,6 +42,7 @@ export const NICHES: Niche[] = [
     subreddits: ["aww", "cats", "dogs"],
     x: `(dog OR cat OR puppy OR kitten) min_faves:2000 filter:media ${X_TAIL}`,
     pins: ["funny dogs", "cat care tips", "puppy training tips"],
+    topic: /\b(dogs?|pupp|pup|cats?|kitten|kitty|pets?|paws?|rescue|adopt|vet|breed|meow|woof|fur ?baby)/i,
   },
   {
     slug: "parenting", name: "Parenting & Grandparents", emoji: "👨‍👩‍👧",
@@ -46,6 +51,7 @@ export const NICHES: Niche[] = [
     subreddits: ["Parenting", "Mommit", "daddit"],
     x: `(parenting OR toddler OR "my kids") min_faves:1000 ${X_TAIL}`,
     pins: ["parenting tips", "toddler activities", "grandparents quotes"],
+    topic: /\b(mom|mum|dad|parent|kids?|child|toddler|bab(y|ies)|son|daughter|grandm|grandp|grandchild|grandkids|famil|mother|father)/i,
   },
   {
     slug: "home", name: "Home, DIY & Cleaning", emoji: "🧽",
@@ -54,6 +60,7 @@ export const NICHES: Niche[] = [
     subreddits: ["CleaningTips", "lifehacks", "DIY"],
     x: `("cleaning hack" OR lifehack OR "life hack") min_faves:300 ${X_TAIL}`,
     pins: ["cleaning hacks", "home organization ideas", "diy home projects"],
+    topic: /\b(clean|hack|tips?|diy|home|house|kitchen|laundry|organi[sz]|stain|decor|bathroom|vinegar|baking soda|declutter)/i,
   },
   {
     slug: "recipes", name: "Recipes & Food", emoji: "🍲",
@@ -62,6 +69,7 @@ export const NICHES: Niche[] = [
     subreddits: ["recipes", "Cooking", "food"],
     x: `(recipe OR dinner OR baking) min_faves:1000 filter:media ${X_TAIL}`,
     pins: ["easy dinner recipes", "crockpot recipes", "dessert recipes"],
+    topic: /\b(recipe|cook|bak(e|ing)|dinner|lunch|breakfast|dessert|cake|soup|chicken|beef|pasta|ingredient|oven|delicious|tasty|meal|casserole)/i,
   },
   {
     slug: "health", name: "Health & Wellness", emoji: "🌿",
@@ -70,6 +78,7 @@ export const NICHES: Niche[] = [
     subreddits: ["HealthyFood", "sleep", "nutrition"],
     x: `("health tips" OR wellness OR "healthy habits") min_faves:300 ${X_TAIL}`,
     pins: ["health tips", "healthy habits", "natural remedies"],
+    topic: /\b(health|body|doctor|symptom|signs?|vitamin|sleep|blood|pain|disease|diet|weight|immun|gut|brain|remed|wellness|inflammation)/i,
   },
   {
     slug: "humour", name: "Humour", emoji: "😂",
@@ -78,6 +87,7 @@ export const NICHES: Niche[] = [
     subreddits: ["funny", "memes", "me_irl"],
     x: `(funny OR lol OR relatable) min_faves:5000 ${X_TAIL}`,
     pins: ["funny quotes", "relatable memes", "funny humor"],
+    topic: /(\b(funny|lol|joke|laugh|hilarious|meme|relatable|humou?r|comedy|when you|me:)|😂|🤣)/i,
   },
   {
     slug: "life", name: "Relationships & Life Lessons", emoji: "💬",
@@ -86,6 +96,7 @@ export const NICHES: Niche[] = [
     subreddits: ["GetMotivated", "LifeProTips", "relationship_advice"],
     x: `("life lesson" OR relationships OR "life advice") min_faves:1000 ${X_TAIL}`,
     pins: ["life lessons quotes", "relationship quotes", "wisdom quotes"],
+    topic: /\b(life|lesson|wisdom|relationship|marriage|toxic|friend|people|respect|happiness|quote|advice|heal|trust|truth|someone)/i,
   },
   {
     slug: "facts", name: "Viral Facts & History", emoji: "🧠",
@@ -94,6 +105,7 @@ export const NICHES: Niche[] = [
     subreddits: ["todayilearned", "interestingasfuck", "history"],
     x: `("did you know" OR "fun fact" OR "on this day") min_faves:1000 ${X_TAIL}`,
     pins: ["fun facts", "history facts", "did you know facts"],
+    topic: /\b(did you know|facts?|histor|century|ancient|discover|scientist|study|record|invent|museum|war|years ago|world)/i,
   },
   {
     slug: "gardening", name: "Gardening", emoji: "🌱",
@@ -102,6 +114,7 @@ export const NICHES: Niche[] = [
     subreddits: ["gardening", "vegetablegardening", "homestead"],
     x: `(gardening OR garden OR homestead) min_faves:500 ${X_TAIL}`,
     pins: ["gardening tips", "vegetable garden ideas", "backyard garden"],
+    topic: /\b(garden|plant|grow|seed|soil|tomato|flower|bloom|compost|harvest|weed|prune|vegetable|backyard)/i,
   },
   {
     slug: "nature", name: "Nature & Animals", emoji: "🦊",
@@ -110,6 +123,7 @@ export const NICHES: Niche[] = [
     subreddits: ["Awwducational", "AnimalsBeingBros", "wildlifephotography"],
     x: `(wildlife OR nature OR animals) min_faves:2000 filter:media ${X_TAIL}`,
     pins: ["wildlife photography", "amazing animals", "nature photography"],
+    topic: /\b(wildlife|animals?|nature|birds?|ocean|forest|wild|species|bears?|whales?|eagle|lion|elephant|wol(f|ves)|deer|national park|sea)/i,
   },
   {
     slug: "entertainment", name: "Entertainment", emoji: "🎬",
@@ -118,6 +132,7 @@ export const NICHES: Niche[] = [
     subreddits: ["entertainment", "movies", "television"],
     x: `(movie OR celebrity OR trailer OR "tv show") min_faves:5000 ${X_TAIL}`,
     pins: ["celebrity style", "movie quotes", "tv show memes"],
+    topic: /\b(movie|film|actor|actress|celebrit|star|tv|show|series|netflix|music|singer|song|album|hollywood|concert|trailer|episode|oscar|grammy)/i,
   },
   {
     slug: "sports", name: "Sports", emoji: "🏈",
@@ -126,6 +141,7 @@ export const NICHES: Niche[] = [
     subreddits: ["sports", "nfl", "nba"],
     x: `(NFL OR NBA OR MLB OR soccer) min_faves:5000 ${X_TAIL}`,
     pins: ["sports quotes", "football memes", "basketball"],
+    topic: /\b(nfl|nba|mlb|nhl|football|basketball|baseball|soccer|hockey|game|team|coach|player|season|playoff|championship|touchdown|league|ufc|golf|tennis)/i,
   },
   {
     slug: "news", name: "News", emoji: "📰",
@@ -134,6 +150,7 @@ export const NICHES: Niche[] = [
     subreddits: ["news", "UpliftingNews", "nottheonion"],
     x: `(breaking OR "just in") min_faves:5000 ${X_TAIL}`,
     pins: ["good news", "positive news", "world news"],
+    topic: /\b(news|breaking|report|police|officials|today|update|announced|storm|weather|crash|fire|according to|just in)/i,
   },
 ];
 

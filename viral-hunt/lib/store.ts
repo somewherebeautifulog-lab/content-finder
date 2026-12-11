@@ -59,14 +59,25 @@ export interface FbPage {
   /** Interactions of its recent posts, newest first (for the Page's usual). */
   seen: { id: string; inter: number }[];
   addedAt: string;
+  /** How Pages are picked; Pages picked by an older rule are dropped and found again. */
+  v?: number;
+  /** Posts checked against the niche's topic words, and how many matched. */
+  checked?: number;
+  hits?: number;
 }
+export const PAGE_VERSION = 2;
 export interface NicheState {
   pages: FbPage[];
   lastFind?: string;
   lastPins?: string;
 }
 export const statePath = (slug: string) => `state/${slug}.json`;
-export const getNicheState = (slug: string) => readJson<NicheState>(statePath(slug), { pages: [] });
+export const getNicheState = async (slug: string) => {
+  const st = await readJson<NicheState>(statePath(slug), { pages: [] });
+  const pages = st.pages.filter((p) => p.v === PAGE_VERSION);
+  if (pages.length !== st.pages.length) st.lastFind = undefined;
+  return { ...st, pages };
+};
 
 export interface Spend {
   month: string;
