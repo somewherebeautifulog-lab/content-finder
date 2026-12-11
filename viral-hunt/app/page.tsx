@@ -13,6 +13,7 @@ function ago(iso?: string) {
   if (h < 1) return "under 1 hour ago";
   if (h < 24) return `${Math.round(h)} hours ago`;
   const d = Math.round(h / 24);
+  if (d > 60) return `posted ${new Date(iso).toLocaleDateString("en-US", { month: "short", year: "numeric" })}`;
   return d === 1 ? "1 day ago" : `${d} days ago`;
 }
 function grade(t?: number) {
@@ -60,7 +61,7 @@ function Card({ i }: { i: FeedItem }) {
           <span className={`plat ${i.platform}`}>{PLATFORM_NAMES[i.platform]}</span>
           {i.times ? <span className={`grade g${g || "C"}`}>{g ? `${g} · ` : ""}×{i.times} its usual</span> : null}
         </div>
-        <p className="text">{i.text || "(no text)"}</p>
+        <p className="text">{i.text.replace(/\s*https:\/\/t\.co\/\S+/g, "").trim() || "(no text)"}</p>
         <p className="who">
           {i.authorUrl ? (
             <a href={i.authorUrl} target="_blank" rel="noreferrer noopener">{i.author || "Open"}</a>

@@ -169,7 +169,7 @@ function xPosts(r: MonidRun): FeedItem[] {
     const media = (Array.isArray(p.media) ? p.media : []) as Obj[];
     const likes = n(p.likeCount), comments = n(p.replyCount), shares = n(p.retweetCount) + n(p.quoteCount);
     return [{
-      id: `x-${id}`, platform: "x" as const, url: s(p.url) || `https://x.com/i/status/${id}`, text: s(p.text).slice(0, 600),
+      id: `x-${id}`, platform: "x" as const, url: s(p.url) || `https://x.com/i/status/${id}`, text: s(p.text).replace(/\s*https:\/\/t\.co\/\S+/g, "").trim().slice(0, 600),
       image: s(media[0]?.url) || undefined, video: media.some((m) => s(m.type) !== "photo"),
       author: s(p.authorName) || `@${s(p.authorUsername)}`, authorUrl: s(p.authorUsername) ? `https://x.com/${s(p.authorUsername)}` : undefined,
       postedAt, likes, comments, shares, views: n(p.viewCount) || undefined, score: likes + comments * 2 + shares * 3, via: "X search", foundAt: now,
