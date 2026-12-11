@@ -68,7 +68,7 @@ function Card({ i }: { i: FeedItem }) {
           ) : (
             i.author
           )}
-          {i.postedAt ? ` · ${ago(i.postedAt)}` : ""} · {i.via}
+          {i.postedAt && i.platform !== "pinterest" ? ` · ${ago(i.postedAt)}` : ""} · {i.via}
         </p>
         <p className="stats">{stats(i)}</p>
         <a className="open" href={i.url} target="_blank" rel="noreferrer noopener">
