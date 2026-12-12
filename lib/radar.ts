@@ -277,6 +277,28 @@ export const STARTER_PAGES = [
   "people/Boomer-Memories/100088889031857",
   "people/Boomer-Memories-/61594727323084",
   "people/Remembering-the-80s-Nostalgia-overload/61594555757639",
+  // Picked from Trend Radar exports (Dec 2026): US pages whose viral posts match Healthy Inner Me
+  // (back-then life, grandma's ways, old-timer know-how, life stories), best first.
+  "109302482070151", // The Ultimate Homestead
+  "1519450588313564", // Bitecharge Buzz
+  "292810297535551", // Self Sufficiency Magazine
+  "671245376657431", // Rural Sprout
+  "101340215710926", // Agriculture Central
+  "224413971474167", // Gardening USA
+  "106639436156871", // Homegrown & Homemade
+  "354522044588660", // Upworthy
+  "278837732170258", // Truth Teller
+  "233331026868517", // Surveee
+  "362126100649429", // Top 10s
+  "231807496842494", // Some Amazing Facts
+  "415681015196158", // Mind Blowing Facts
+  "1466194963629992", // Fact Fuel
+  "305142806569363", // Positive
+  "101112141551899", // Mind Boggling
+  "101462118095524", // Grow An Edible Garden
+  "164120190128891", // Sow, Grow & Harvest
+  "139862856849706", // Your Health's Care
+  "343726212168706", // Healthy Harbor
 ];
 
 /** Removes every page the old automatic search added. */

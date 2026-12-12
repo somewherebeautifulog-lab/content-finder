@@ -58,7 +58,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: "added" });
     case "radarStarter":
       await addWatch(b.pageId, STARTER_PAGES.join(" "));
-      return NextResponse.json({ message: "Added the US nostalgia pages. Press “Read pages now”." });
+      return NextResponse.json({ message: "Added the recommended pages. Press “Read pages now”." });
     case "radarClearAuto":
       await clearAuto(b.pageId);
       return NextResponse.json({ message: "Removed the automatically added pages" });

@@ -179,7 +179,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
         <div className="btns">
           {!radar.watch.some((w) => w.addedBy === "you") && (
             <button className="primary" disabled={busy || working} onClick={() => act("radarStarter")}>
-              Add US nostalgia starter pages
+              Add recommended pages
             </button>
           )}
           <button disabled={busy || working} onClick={() => act("radarFind")}>
