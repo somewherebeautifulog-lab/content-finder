@@ -42,7 +42,11 @@ export interface PinterestState {
   queryText: string;
   lastAt?: string;
   message?: string;
+  /** Keywords searched at least once (lower case), so "Search new" can skip them. */
+  searched?: string[];
 }
+
+const key = (q: string) => q.trim().toLowerCase();
 
 export const MAX_QUERIES = 200;
 export const EST_PER_QUERY = 0.0035; // $0.001389 per 20 rows, 50 rows each
@@ -55,7 +59,10 @@ const path = (pageId: string) => `pages/${pageId}/pinterest.json`;
 export async function getPinterest(pageId: string): Promise<PinterestState> {
   const s = await readJson<Partial<PinterestState>>(path(pageId), {});
   const queryText = currentText(s.queryText);
-  return { items: s.items ?? [], queries: parseText(queryText).map((q) => q.query), queryText, lastAt: s.lastAt, message: s.message };
+  const items = s.items ?? [];
+  // Older saves have no list: count a keyword as searched if pins were found for it.
+  const searched = [...new Set([...(s.searched ?? []), ...items.map((p) => key(p.query))])];
+  return { items, queries: parseText(queryText).map((q) => q.query), queryText, lastAt: s.lastAt, message: s.message, searched };
 }
 
 const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : typeof v === "string" && v.trim() ? Number(v.replace(/[^\d.]/g, "")) || 0 : 0);
@@ -120,13 +127,14 @@ async function runOne(pageId: string, q: string, key: string) {
  * rank by saves + likes. `text` is the keyword box; `only` limits the search to one group
  * while still saving the whole box.
  */
-export async function searchPins(pageId: string, text?: string, only?: string): Promise<string> {
+export async function searchPins(pageId: string, text?: string, only?: string, onlyNew = false): Promise<string> {
   const s = await getPinterest(pageId);
   const box = text ?? s.queryText;
+  const done = new Set(s.searched);
   const list = parseText(box)
-    .filter((q) => !only || q.group === only)
+    .filter((q) => (only === undefined || q.group === only) && (!onlyNew || !done.has(key(q.query))))
     .slice(0, MAX_QUERIES);
-  if (!list.length) return "Type at least one keyword.";
+  if (!list.length) return onlyNew ? "No new keywords: every keyword has been searched already." : "Type at least one keyword.";
   const [cfg, spend] = await Promise.all([getConfig(), getSpend()]);
   const est = list.length * EST_PER_QUERY;
   if (est > cfg.monthlyCapUsd - spend.totalUsd) return `Monthly cap reached: this search needs about $${est.toFixed(2)}.`;
@@ -178,6 +186,7 @@ export async function searchPins(pageId: string, text?: string, only?: string): 
     queryText: box,
     lastAt: new Date().toISOString(),
     message,
+    searched: [...new Set([...(s.searched ?? []), ...list.slice(0, list.length - skipped).filter((q) => !failed.includes(q.query)).map((q) => key(q.query))])],
   } satisfies PinterestState);
   return message;
 }

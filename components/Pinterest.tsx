@@ -150,12 +150,16 @@ export default function Pinterest({ pageId, data }: { pageId: string; data: Pint
     for (const q of list) m.set(q.group, (m.get(q.group) ?? 0) + 1);
     return [...m.entries()];
   }, [list]);
+  const done = useMemo(() => new Set(data.searched ?? []), [data.searched]);
+  const fresh = useMemo(() => list.filter((q) => !done.has(q.query.trim().toLowerCase())), [list, done]);
 
-  async function search(only?: string) {
-    const n = only !== undefined ? list.filter((q) => q.group === only).length : list.length;
+  async function search(only?: string, onlyNew = false) {
+    const pool = onlyNew ? fresh : list;
+    const n = only !== undefined ? pool.filter((q) => q.group === only).length : pool.length;
     if (!n) return;
-    if (n > 20 && !confirm(`Search ${n} keywords for about ${usd(n)}? It can take 1-3 minutes.`)) return;
-    setBusy(only ?? "__all");
+    if (n > 20 && !confirm(`Search ${n} keywords for about ${usd(n)}? It takes about 30 seconds per topic.`)) return;
+    setBusy(onlyNew ? "__new" : only ?? "__all");
+    const todo = onlyNew ? groups.filter(([g]) => fresh.some((q) => q.group === g)) : groups;
     if (only !== undefined) {
       setMsg(`Searching Pinterest for ${n} keyword${n === 1 ? "" : "s"}… (${n > 12 ? "1-3 minutes" : "10-30 seconds"})`);
       const j = await post("/api/run", { pageId, action: "pinSearch", queries: text, only });
@@ -163,15 +167,15 @@ export default function Pinterest({ pageId, data }: { pageId: string; data: Pint
     } else {
       // One topic per request, so no request runs into the time limit.
       const problems: string[] = [];
-      for (let i = 0; i < groups.length; i++) {
-        const g = groups[i][0];
-        setMsg(`Searching topic ${i + 1} of ${groups.length}: ${g || "Other"}… (about 30 seconds each, keep this page open)`);
-        const j = await post("/api/run", { pageId, action: "pinSearch", queries: text, only: g });
+      for (let i = 0; i < todo.length; i++) {
+        const g = todo[i][0];
+        setMsg(`Searching topic ${i + 1} of ${todo.length}: ${g || "Other"}… (about 30 seconds each, keep this page open)`);
+        const j = await post("/api/run", { pageId, action: "pinSearch", queries: text, only: g, onlyNew });
         const m: string = j.message ?? j.error ?? "";
         if (j.error || /failed|not searched|cap reached/i.test(m)) problems.push(`${g || "Other"}: ${m}`);
         if (/cap reached/i.test(m)) break;
       }
-      setMsg(`Done: searched ${n} keywords in ${groups.length} topics.${problems.length ? " Problems: " + problems.join(" | ") : ""}`);
+      setMsg(`Done: searched ${n} ${onlyNew ? "new " : ""}keywords in ${todo.length} topics.${problems.length ? " Problems: " + problems.join(" | ") : ""}`);
     }
     setBusy(null);
     router.refresh();
@@ -225,6 +229,9 @@ export default function Pinterest({ pageId, data }: { pageId: string; data: Pint
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
           <button className="primary" disabled={!!busy || !list.length} onClick={() => search()}>
             {busy === "__all" ? "Searching…" : `Search all ${list.length} (~${usd(list.length)})`}
+          </button>
+          <button className="primary" disabled={!!busy || !fresh.length} onClick={() => search(undefined, true)}>
+            {busy === "__new" ? "Searching…" : fresh.length ? `Search new keywords only (${fresh.length}, ~${usd(fresh.length)})` : "No new keywords"}
           </button>
           <button disabled={!!busy} onClick={() => setEditing(!editing)}>
             {editing ? "Hide keywords" : "Edit keywords"}

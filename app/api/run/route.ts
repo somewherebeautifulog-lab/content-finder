@@ -8,7 +8,7 @@ import { STARTER_PAGES, getRadar, addWatch, markRadarPost, clearAuto, dismissSug
 
 export const maxDuration = 300;
 
-type Body = { pageId: string; url?: string; action: "makePost" | "draftDelete" | "srImage" | "srReroll" | "pinSearch" | "pinClear" | "pinUse" | "radarUse" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; id?: string; used?: boolean; target?: string; kind?: "radar" | "pin"; note?: string };
+type Body = { pageId: string; url?: string; action: "makePost" | "draftDelete" | "srImage" | "srReroll" | "pinSearch" | "pinClear" | "pinUse" | "radarUse" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; onlyNew?: boolean; id?: string; used?: boolean; target?: string; kind?: "radar" | "pin"; note?: string };
 
 /** Every step the app can start by hand. */
 export async function POST(request: Request) {
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     case "analyze":
       return NextResponse.json({ message: await startAnalysis(b.pageId) });
     case "pinSearch":
-      return NextResponse.json({ message: await searchPins(b.pageId, b.queries, b.only) });
+      return NextResponse.json({ message: await searchPins(b.pageId, b.queries, b.only, !!b.onlyNew) });
     case "pinUse":
       await markPin(b.pageId, b.id ?? "", b.used !== false);
       return NextResponse.json({ ok: true });
