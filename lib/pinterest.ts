@@ -1,6 +1,6 @@
 import { addSpend, getConfig, getSpend, readJson, writeJson } from "./store";
 import { getRun, isTerminal, runError, startRun, type MonidRun } from "./monid";
-import { DEFAULT_PIN_TEXT, parseText } from "./pinKeywords";
+import { DEFAULT_PIN_TEXT, currentText, parseText } from "./pinKeywords";
 
 export { DEFAULT_PIN_TEXT, parseText };
 
@@ -54,7 +54,7 @@ const path = (pageId: string) => `pages/${pageId}/pinterest.json`;
 
 export async function getPinterest(pageId: string): Promise<PinterestState> {
   const s = await readJson<Partial<PinterestState>>(path(pageId), {});
-  const queryText = s.queryText ?? DEFAULT_PIN_TEXT;
+  const queryText = currentText(s.queryText);
   return { items: s.items ?? [], queries: parseText(queryText).map((q) => q.query), queryText, lastAt: s.lastAt, message: s.message };
 }
 

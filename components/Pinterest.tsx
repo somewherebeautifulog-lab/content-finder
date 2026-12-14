@@ -156,9 +156,23 @@ export default function Pinterest({ pageId, data }: { pageId: string; data: Pint
     if (!n) return;
     if (n > 20 && !confirm(`Search ${n} keywords for about ${usd(n)}? It can take 1-3 minutes.`)) return;
     setBusy(only ?? "__all");
-    setMsg(`Searching Pinterest for ${n} keyword${n === 1 ? "" : "s"}… (${n > 12 ? "1-3 minutes" : "10-30 seconds"})`);
-    const j = await post("/api/run", { pageId, action: "pinSearch", queries: text, only });
-    setMsg(j.message ?? j.error ?? "");
+    if (only !== undefined) {
+      setMsg(`Searching Pinterest for ${n} keyword${n === 1 ? "" : "s"}… (${n > 12 ? "1-3 minutes" : "10-30 seconds"})`);
+      const j = await post("/api/run", { pageId, action: "pinSearch", queries: text, only });
+      setMsg(j.message ?? j.error ?? "");
+    } else {
+      // One topic per request, so no request runs into the time limit.
+      const problems: string[] = [];
+      for (let i = 0; i < groups.length; i++) {
+        const g = groups[i][0];
+        setMsg(`Searching topic ${i + 1} of ${groups.length}: ${g || "Other"}… (about 30 seconds each, keep this page open)`);
+        const j = await post("/api/run", { pageId, action: "pinSearch", queries: text, only: g });
+        const m: string = j.message ?? j.error ?? "";
+        if (j.error || /failed|not searched|cap reached/i.test(m)) problems.push(`${g || "Other"}: ${m}`);
+        if (/cap reached/i.test(m)) break;
+      }
+      setMsg(`Done: searched ${n} keywords in ${groups.length} topics.${problems.length ? " Problems: " + problems.join(" | ") : ""}`);
+    }
     setBusy(null);
     router.refresh();
   }

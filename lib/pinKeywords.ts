@@ -186,6 +186,22 @@ mexico travel customs to know
 spain dinner time customs
 `;
 
+/** Fingerprints of earlier default lists: a saved box still equal to one gets the current default. */
+const OLD_DEFAULTS = [924638193];
+
+/** Same text, ignoring blank lines and spaces at line ends. */
+function fingerprint(text: string): number {
+  let h = 0;
+  const t = text.split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
+  for (const c of t) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return h;
+}
+
+/** The saved keyword box, upgraded to the current default if it was never edited. */
+export function currentText(saved: string | undefined): string {
+  return saved === undefined || OLD_DEFAULTS.includes(fingerprint(saved)) ? DEFAULT_PIN_TEXT : saved;
+}
+
 /** Keywords with the group they sit under. Commas also split keywords. */
 export function parseText(text: string): { query: string; group: string }[] {
   const out: { query: string; group: string }[] = [];
