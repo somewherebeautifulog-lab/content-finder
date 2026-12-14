@@ -201,7 +201,7 @@ setting boundaries with toxic people
 `;
 
 /** Fingerprints of earlier default lists: a saved box still equal to one gets the current default. */
-const OLD_DEFAULTS = [924638193];
+const OLD_DEFAULTS = [924638193, 282348170];
 
 /** Same text, ignoring blank lines and spaces at line ends. */
 function fingerprint(text: string): number {
