@@ -44,7 +44,7 @@ export interface PinterestState {
   message?: string;
 }
 
-export const MAX_QUERIES = 120;
+export const MAX_QUERIES = 200;
 export const EST_PER_QUERY = 0.0035; // $0.001389 per 20 rows, 50 rows each
 const BATCH = 12;
 const PER_QUERY = 50;
