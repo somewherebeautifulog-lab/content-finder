@@ -184,6 +184,20 @@ ireland pub etiquette for visitors
 england travel etiquette tips
 mexico travel customs to know
 spain dinner time customs
+
+# Narcissists & manipulative people
+narcissist traits
+signs of a narcissist
+covert narcissist signs
+narcissistic mother
+narcissistic husband
+narcissist vs difficult person
+gaslighting phrases
+signs of manipulation
+how to deal with a narcissist
+grey rock method
+healing after narcissistic abuse
+setting boundaries with toxic people
 `;
 
 /** Fingerprints of earlier default lists: a saved box still equal to one gets the current default. */
