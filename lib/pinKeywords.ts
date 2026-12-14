@@ -4,6 +4,7 @@
  * Keyword groups built from the page's top 100 posts (Jul–Dec 2026, Meta export),
  * one group per angle that went viral. Lines starting with # name a group;
  * the numbers in brackets are the post's rank in that top 100.
+ * "Dec #n" is the post's rank among the 152 posts of Dec 1–13 2026.
  */
 export const DEFAULT_PIN_TEXT = `# Childhood nostalgia (#1 streetlights, #7 Sundays, #40 1960s wedding, #80 neighbors)
 home before the streetlights came on
@@ -16,6 +17,11 @@ how sundays used to be
 church basement wedding reception
 neighbors used to help each other
 back in my day quotes
+born between 1965 and 1980 gen x childhood
+latchkey kid house key on a shoelace
+born between 1946 and 1964 boomer memories
+prices in 1970 vs today
+things we did before cell phones
 
 # Manners & etiquette (#2 manners, #15 good guests, #43 1800s rules, #52 house rules)
 manners every kid should know by 13
@@ -25,6 +31,10 @@ manners from the 1800s
 thanksgiving guest etiquette
 how to be a good house guest
 unwritten family house rules
+boy scout manners 1912
+holiday house guest etiquette strip the bed
+1880s parenting advice
+old etiquette books conversation
 
 # Grandma rules & folk superstitions (#30 grandma rules, #29 red string, #73 herbs)
 grandma superstitions
@@ -34,6 +44,9 @@ grandma sayings and wisdom
 red string ankle meaning
 folk traditions for luck
 cleansing a room with dried herbs
+horseshoe over the door good luck
+good luck charms around the world
+black cat folklore and cat color superstitions
 
 # Nature folklore & backyard (#3 wooly bear, #4 orb weaver, #6 deer, #58 pigeons, #70 guinea fowl)
 woolly bear caterpillar winter forecast
@@ -56,11 +69,17 @@ after school restraint collapse
 what to teach kids if lost in a store
 grandparents and grandchildren bond
 corny jokes for grandkids
+difficult child having a hard morning
+what to say back when kids are unkind
+car ride games for kids
+three hand squeezes i love you family tradition
 
 # Aging parents & mothers (#9, #10, #28, #39, #41, #48, #31 dads)
 aging parents quotes
 when parents become your children
 caring for an elderly parent
+call your mom while you can
+questions to ask your parents before it is too late
 things mothers say that mean i love you
 strong mother quotes
 mom waiting up for you
@@ -78,6 +97,11 @@ people pleasing childhood survival
 life does not follow a timeline
 which hard will you choose
 what good people do quietly
+quiet sins we carry
+love should add to your life
+when a woman has finally had enough
+enjoying being alone as a woman
+tired of people pleasing after 40
 
 # Healthy aging habits (#14, #23, #36, #38, #54, #95)
 small habits for a longer life
@@ -117,12 +141,49 @@ smells cats hate
 signs your dog loves you
 indoor games for dogs rainy day
 cats vs dogs love
+things cats notice about their owners
+senior dog gray muzzle
+are dogs jealous when you hug
+why dogs watch you all the time
 
 # Seasons & holidays (#34, #63, #77, #79)
 cozy winter evenings dark at 5
+christmas when we were kids sears catalog
+old fashioned christmas memories
+unwritten family christmas rules
+simple christmas without the pressure
+saving and ironing christmas wrapping paper
 thanksgiving boomers vs millennials
 holiday stress boundaries
 halloween jokes for kids
+
+# Older women living alone (Dec #1, #13, #40)
+living alone after 80
+elderly mother living alone loneliness
+widow living alone quotes
+call an older neighbor this week
+what people in their 80s wish they did differently
+
+# Farm kids & grandpa's ways (Dec #3, #15, #21, #36)
+growing up on a farm memories
+farm kid chores at 12
+grandpa's rules on the farm
+grandpa's old fashioned fixes
+grandma's homemaking skills bread and canning
+
+# Marriage that lasts (Dec #18, #23, #29, #44)
+couples daily check in questions
+boomer parents love language
+how cooked is your husband chart
+conversations to have before marriage
+marriage friendship long lasting love
+
+# Local customs for American travelers (Dec #10, #12, #19, #22, #56)
+germany customs for american tourists
+ireland pub etiquette for visitors
+england travel etiquette tips
+mexico travel customs to know
+spain dinner time customs
 `;
 
 /** Keywords with the group they sit under. Commas also split keywords. */
