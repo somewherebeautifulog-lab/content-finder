@@ -34,8 +34,12 @@ export default function NewHunt() {
       <h3 className="title">New hunt</h3>
       <label htmlFor="topic">Topic</label>
       <input id="topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. budgeting, meal planning, invoicing" required maxLength={80} />
-      <label htmlFor="subs">Subreddits (optional)</label>
+      <label htmlFor="subs">Subreddits (recommended, up to 8)</label>
       <input id="subs" value={subs} onChange={(e) => setSubs(e.target.value)} placeholder="e.g. personalfinance, budget, ynab" />
+      <p className="muted">
+        With subreddits: reads only their top posts of the last 12 months. Without: searches all of Reddit for your topic (can bring unrelated posts).
+        The topic is also used to find the apps.
+      </p>
       <label className="check">
         <input type="checkbox" checked={reddit} onChange={(e) => setReddit(e.target.checked)} /> Reddit posts and comments
       </label>
@@ -45,7 +49,7 @@ export default function NewHunt() {
       {err && <p className="err">{err}</p>}
       <div className="btns">
         <button className="primary" disabled={busy || !topic.trim()}>
-          {busy ? "Starting…" : "Start hunt (about $0.02)"}
+          {busy ? "Starting…" : "Start hunt (about $0.03)"}
         </button>
       </div>
     </form>

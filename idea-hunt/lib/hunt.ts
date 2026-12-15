@@ -7,7 +7,7 @@ import type { Hunt, StepName } from "./types";
 export const STEPS: StepName[] = ["reddit", "comments", "apps", "analyze"];
 
 /** Rough cost of each step, checked against the monthly cap before it runs. */
-const EST: Record<StepName, number> = { reddit: 0.005, comments: 0.01, apps: 0.006, analyze: 0.35 };
+const EST: Record<StepName, number> = { reddit: 0.006, comments: 0.01, apps: 0.01, analyze: 0.35 };
 
 export const COMMENT_POSTS = 15;
 

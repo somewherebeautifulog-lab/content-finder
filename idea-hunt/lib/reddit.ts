@@ -47,18 +47,103 @@ interface RawPost {
   nsfw?: boolean;
 }
 
-/** All searches for one hunt: pain phrases x topic, plus each chosen subreddit. */
-export function redditQueries(topic: string, subreddits: string[]): string[] {
+/** Searches across all of Reddit: pain phrases x topic (used when no subreddits are given). */
+export function redditQueries(topic: string): string[] {
   const t = topic.trim();
   const q = PAIN_PHRASES.map((p) => `${p} ${t}`);
-  for (const s of subreddits) {
-    q.push(`subreddit:${s} ("is there" OR "I wish" OR "would pay" OR frustrated OR alternative OR struggling)`);
-  }
   return q;
 }
 
+function toPost(p: RawPost, query: string, since: number): RedditPost | null {
+  if (!p.id || p.nsfw || !p.title) return null;
+  // Ads show up in subreddit listings as posts on a /user/ page with score 0.
+  if (p.permalink && !p.permalink.startsWith("/r/")) return null;
+  const created = (p.createdUtc ?? 0) * 1000;
+  if (created < since) return null; // at most one year old
+  const body = (p.selftext ?? "").trim();
+  const text = `${p.title}\n${body}`;
+  const pain = PAIN_RE.filter((re) => re.test(text)).length;
+  const score = p.score ?? 0;
+  const comments = p.numComments ?? 0;
+  return {
+    id: p.id,
+    title: p.title,
+    body: body.slice(0, 4000),
+    subreddit: p.subreddit ?? "",
+    author: p.author ?? "",
+    url: p.permalink ? `https://www.reddit.com${p.permalink}` : `https://www.reddit.com/comments/${p.id}`,
+    createdAt: new Date(created).toISOString(),
+    score,
+    comments,
+    pain,
+    rank: Math.round((1 + pain) * Math.log2(2 + Math.max(0, score) + 2 * comments) * 10) / 10,
+    query,
+  };
+}
+
+/** Pages of "top of the year" read per chosen subreddit (each page is up to 100 posts). */
+const PAGES_PER_SUBREDDIT = 2;
+const MAX_POSTS = 120;
+
+/**
+ * With subreddits: read each one's top posts of the last 12 months (no global search,
+ * so nothing comes from unrelated communities). Without: search all of Reddit
+ * for pain phrases together with the topic.
+ */
 export async function searchReddit(topic: string, subreddits: string[], key: string): Promise<{ posts: RedditPost[]; costUsd: number; failed: number }> {
-  const queries = redditQueries(topic, subreddits);
+  return subreddits.length ? subredditTop(subreddits, key) : searchAll(topic, key);
+}
+
+async function subredditTop(subreddits: string[], key: string): Promise<{ posts: RedditPost[]; costUsd: number; failed: number }> {
+  let costUsd = 0;
+  let failed = 0;
+  const since = Date.now() - YEAR_MS;
+  const wanted = new Set(subreddits.map((s) => s.toLowerCase()));
+  const bySub = new Map<string, RedditPost[]>();
+
+  await pool(subreddits, 4, async (sub) => {
+    const seen = new Set<string>();
+    const list: RedditPost[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < PAGES_PER_SUBREDDIT; page++) {
+      const r = await call({
+        provider: "anyapi",
+        endpoint: "/reddit.subreddit_posts",
+        input: { body: { subreddit: sub, sort: "top", timeframe: "year", limit: 100, ...(cursor ? { cursor } : {}), max_cost_usd: 0.0012 } },
+        maxCost: 0.002,
+        key: `${key}-s${sub}-${page}`,
+      });
+      costUsd += r.costUsd;
+      if (!r.ok) { failed++; break; }
+      const data = (r.output as { data?: { posts?: RawPost[]; nextCursor?: string | null } })?.data;
+      let added = 0;
+      for (const raw of data?.posts ?? []) {
+        if (raw.subreddit && !wanted.has(raw.subreddit.toLowerCase())) continue;
+        const post = toPost(raw, `r/${sub} top of the year`, since);
+        if (!post || seen.has(post.id)) continue;
+        seen.add(post.id);
+        list.push(post);
+        added++;
+      }
+      cursor = data?.nextCursor ?? undefined;
+      if (!cursor || !added) break;
+    }
+    // Problems first: posts with pain words, then the most discussed.
+    list.sort((a, b) => b.rank - a.rank);
+    bySub.set(sub, list);
+  });
+
+  // Take turns between subreddits so a huge one does not push the small ones out.
+  const lists = subreddits.map((s) => bySub.get(s) ?? []);
+  const posts: RedditPost[] = [];
+  for (let i = 0; posts.length < MAX_POSTS && lists.some((l) => i < l.length); i++) {
+    for (const l of lists) if (i < l.length && posts.length < MAX_POSTS) posts.push(l[i]);
+  }
+  return { posts, costUsd, failed };
+}
+
+async function searchAll(topic: string, key: string): Promise<{ posts: RedditPost[]; costUsd: number; failed: number }> {
+  const queries = redditQueries(topic);
   let costUsd = 0;
   let failed = 0;
   const since = Date.now() - YEAR_MS;
@@ -79,35 +164,14 @@ export async function searchReddit(topic: string, subreddits: string[], key: str
     if (!r.ok) { failed++; continue; }
     const raw = ((r.output as { data?: { posts?: RawPost[] } })?.data?.posts ?? []) as RawPost[];
     for (const p of raw) {
-      if (!p.id || p.nsfw || !p.title) continue;
-      const created = (p.createdUtc ?? 0) * 1000;
-      if (created < since) continue; // at most one year old
-      const body = (p.selftext ?? "").trim();
-      const text = `${p.title}\n${body}`;
-      const pain = PAIN_RE.filter((re) => re.test(text)).length;
-      const score = p.score ?? 0;
-      const comments = p.numComments ?? 0;
-      const post: RedditPost = {
-        id: p.id,
-        title: p.title,
-        body: body.slice(0, 4000),
-        subreddit: p.subreddit ?? "",
-        author: p.author ?? "",
-        url: p.permalink ? `https://www.reddit.com${p.permalink}` : `https://www.reddit.com/comments/${p.id}`,
-        createdAt: new Date(created).toISOString(),
-        score,
-        comments,
-        pain,
-        rank: Math.round((1 + pain) * Math.log2(2 + Math.max(0, score) + 2 * comments) * 10) / 10,
-        query,
-      };
-      if (!byId.has(post.id)) byId.set(post.id, post);
+      const post = toPost(p, query, since);
+      if (post && !byId.has(post.id)) byId.set(post.id, post);
     }
   }
   const posts = [...byId.values()]
     .filter((p) => p.pain > 0 || p.comments >= 5)
     .sort((a, b) => b.rank - a.rank)
-    .slice(0, 120);
+    .slice(0, MAX_POSTS);
   return { posts, costUsd, failed };
 }
 

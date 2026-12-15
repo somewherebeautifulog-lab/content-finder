@@ -5,36 +5,42 @@ import type { AppInfo, AppReview } from "./types";
 const APPS_PER_STORE = 3;
 const REVIEWS_PER_APP = 40;
 
+/** Google Play's game categories (Apple puts games under "Games"). */
+const GAME_CATEGORY = /game|action|adventure|arcade|board|card|casino|casual|educational games|music games|puzzle|racing|role playing|simulation|sports games|strategy|trivia|word/i;
+
 interface AppleRow {
   app_id?: string;
   name?: string;
   developer?: string;
   url?: string;
   icon?: string;
-  rating?: number;
+  rating?: number | null;
   rating_count?: number;
+  category?: string;
+  categories?: string[];
 }
 
 interface PlayItem {
-  product_id?: string;
+  appId?: string;
   title?: string;
-  author?: string;
-  link?: string;
-  thumbnail?: string;
+  developer?: string;
+  url?: string;
+  image?: string;
   rating?: number;
-  downloads?: string;
+  installs?: string;
+  category?: string;
 }
 
 const installs = (d?: string) => Number((d ?? "").replace(/[^\d]/g, "")) || 0;
 
-/** The most-used apps for the topic on both stores, with their 1-3 star reviews. */
+/** The most-used apps (not games) for the topic on both stores, with their 1-3 star reviews. */
 export async function findApps(topic: string, key: string): Promise<{ apps: AppInfo[]; costUsd: number; failed: number }> {
   let costUsd = 0;
   let failed = 0;
 
   const [apple, play] = await Promise.all([
-    call({ provider: "crawl4ai", endpoint: "/app-store/search", input: { body: { query: topic, limit: 15 } }, maxCost: 0.001, key: `${key}-as` }),
-    call({ provider: "litescrape", endpoint: "/google-play/apps", input: { queryParams: { q: topic } }, maxCost: 0.001, key: `${key}-gs` }),
+    call({ provider: "crawl4ai", endpoint: "/app-store/search", input: { body: { query: topic, limit: 25 } }, maxCost: 0.001, key: `${key}-as` }),
+    call({ provider: "anyapi", endpoint: "/playstore.search", input: { body: { query: topic, limit: 30, max_cost_usd: 0.001 } }, maxCost: 0.0015, key: `${key}-gs` }),
   ]);
   costUsd += apple.costUsd + play.costUsd;
   if (!apple.ok) failed++;
@@ -42,7 +48,7 @@ export async function findApps(topic: string, key: string): Promise<{ apps: AppI
 
   const appleRows = ((apple.output as { rows?: AppleRow[] })?.rows ?? []) as AppleRow[];
   const appleApps: AppInfo[] = appleRows
-    .filter((a) => a.app_id && a.name)
+    .filter((a) => a.app_id && a.name && a.category !== "Games" && !(a.categories ?? []).includes("Games"))
     .sort((a, b) => (b.rating_count ?? 0) - (a.rating_count ?? 0))
     .slice(0, APPS_PER_STORE)
     .map((a) => ({
@@ -57,22 +63,21 @@ export async function findApps(topic: string, key: string): Promise<{ apps: AppI
       reviews: [],
     }));
 
-  const groups = ((play.output as { organic_results?: { items?: PlayItem[] }[] })?.organic_results ?? []) as { items?: PlayItem[] }[];
-  const playItems = groups.flatMap((g) => g.items ?? []);
+  const playItems = ((play.output as { data?: { items?: PlayItem[]; featuredApps?: PlayItem[] } })?.data) ?? {};
   const seen = new Set<string>();
-  const playApps: AppInfo[] = playItems
-    .filter((a) => a.product_id && a.title && !seen.has(a.product_id) && seen.add(a.product_id))
-    .sort((a, b) => installs(b.downloads) - installs(a.downloads))
+  const playApps: AppInfo[] = [...(playItems.featuredApps ?? []), ...(playItems.items ?? [])]
+    .filter((a) => a.appId && a.title && !GAME_CATEGORY.test(a.category ?? "") && !seen.has(a.appId) && seen.add(a.appId))
+    .sort((a, b) => installs(b.installs) - installs(a.installs))
     .slice(0, APPS_PER_STORE)
     .map((a) => ({
       store: "google" as const,
-      id: a.product_id!,
+      id: a.appId!,
       name: a.title!,
-      developer: a.author ?? "",
-      url: a.link ?? `https://play.google.com/store/apps/details?id=${a.product_id}`,
-      icon: a.thumbnail,
+      developer: a.developer ?? "",
+      url: a.url ?? `https://play.google.com/store/apps/details?id=${a.appId}`,
+      icon: a.image,
       rating: Math.round((a.rating ?? 0) * 10) / 10,
-      downloads: a.downloads,
+      downloads: a.installs,
       reviews: [],
     }));
 
@@ -86,81 +91,64 @@ export async function findApps(topic: string, key: string): Promise<{ apps: AppI
   return { apps, costUsd, failed };
 }
 
-interface AppleReviewRaw {
+interface ReviewRaw {
   id?: string;
   rating?: number;
   title?: string;
   text?: string;
-  review_date?: string;
-  author?: { name?: string };
+  author?: string;
+  createdUtc?: number;
 }
 
-/** Apple has no star filter: read the most helpful and newest pages and keep 1-3 stars. */
+const toReview = (x: ReviewRaw): AppReview => ({
+  id: x.id!,
+  rating: x.rating ?? 0,
+  title: x.title ?? "",
+  text: x.text!.slice(0, 1500),
+  date: x.createdUtc ? new Date(x.createdUtc * 1000).toISOString().slice(0, 10) : "",
+  author: x.author ?? "",
+});
+
+/** Apple has no star filter: read the newest pages (about 50 reviews each) and keep 1-3 stars. */
 async function appleReviews(id: string, key: string): Promise<{ reviews: AppReview[]; costUsd: number; failed: number }> {
-  const pages: { sort: string; page: number }[] = [
-    { sort: "mosthelpful", page: 1 },
-    { sort: "mosthelpful", page: 2 },
-    { sort: "mosthelpful", page: 3 },
-    { sort: "mostrecent", page: 1 },
-    { sort: "mostrecent", page: 2 },
-  ];
   let costUsd = 0;
   let failed = 0;
   const byId = new Map<string, AppReview>();
-  await pool(pages, 5, async (p) => {
+  let cursor: string | undefined;
+  for (let page = 0; page < 3 && byId.size < REVIEWS_PER_APP; page++) {
     const r = await call({
-      provider: "litescrape",
-      endpoint: "/app-store/reviews",
-      input: { queryParams: { product_id: id, country: "us", sort: p.sort, page: p.page } },
-      maxCost: 0.001,
-      key: `${key}-${p.sort}-${p.page}`,
+      provider: "anyapi",
+      endpoint: "/appstore.reviews",
+      input: { body: { appId: id, country: "us", limit: 100, ...(cursor ? { cursor } : {}), max_cost_usd: 0.0012 } },
+      maxCost: 0.002,
+      key: `${key}-${page}`,
     });
     costUsd += r.costUsd;
-    if (!r.ok) { failed++; return; }
-    for (const x of ((r.output as { reviews?: AppleReviewRaw[] })?.reviews ?? []) as AppleReviewRaw[]) {
-      if (!x.id || !x.text || (x.rating ?? 5) > 3) continue;
-      byId.set(x.id, {
-        id: x.id,
-        rating: x.rating ?? 0,
-        title: x.title ?? "",
-        text: x.text.slice(0, 1500),
-        date: x.review_date ?? "",
-        author: x.author?.name ?? "",
-      });
+    if (!r.ok) { failed++; break; }
+    const data = (r.output as { data?: { items?: ReviewRaw[]; nextCursor?: string | null } })?.data;
+    for (const x of data?.items ?? []) {
+      if (x.id && x.text && (x.rating ?? 5) <= 3) byId.set(x.id, toReview(x));
     }
-  });
+    cursor = data?.nextCursor ?? undefined;
+    if (!cursor) break;
+  }
   return { reviews: [...byId.values()].sort((a, b) => a.rating - b.rating).slice(0, REVIEWS_PER_APP), costUsd, failed };
 }
 
-interface PlayReviewRaw {
-  id?: string;
-  rating?: number;
-  snippet?: string;
-  title?: string;
-  iso_date?: string;
-  likes?: number;
-}
-
-/** Google Play filters by star: read 1-star and 2-star reviews, most relevant first. */
+/** Google Play: read 100 reviews (most relevant first) and keep the 1-3 star ones. A star filter costs 4x more. */
 async function playReviews(id: string, key: string): Promise<{ reviews: AppReview[]; costUsd: number; failed: number }> {
-  let costUsd = 0;
-  let failed = 0;
-  const out: AppReview[] = [];
-  await pool([1, 2], 2, async (stars) => {
-    const r = await call({
-      provider: "litescrape",
-      endpoint: "/google-play/reviews",
-      input: { queryParams: { product_id: id, rating: stars, sort_by: 1, num: stars === 1 ? 30 : 20 } },
-      maxCost: 0.001,
-      key: `${key}-${stars}`,
-    });
-    costUsd += r.costUsd;
-    if (!r.ok) { failed++; return; }
-    for (const x of ((r.output as { reviews?: PlayReviewRaw[] })?.reviews ?? []) as PlayReviewRaw[]) {
-      if (!x.id || !x.snippet) continue;
-      // On Google Play `title` is the reviewer's name.
-      out.push({ id: x.id, rating: x.rating ?? stars, title: "", text: x.snippet.slice(0, 1500), date: x.iso_date ?? "", author: x.title ?? "" });
-    }
+  const r = await call({
+    provider: "anyapi",
+    endpoint: "/playstore.reviews",
+    input: { body: { appId: id, limit: 100, max_cost_usd: 0.0012 } },
+    maxCost: 0.002,
+    key,
   });
-  return { reviews: out.slice(0, REVIEWS_PER_APP), costUsd, failed };
+  if (!r.ok) return { reviews: [], costUsd: r.costUsd, failed: 1 };
+  const reviews = ((r.output as { data?: { items?: ReviewRaw[] } })?.data?.items ?? [])
+    .filter((x) => x.id && x.text && (x.rating ?? 5) <= 3)
+    .map(toReview)
+    .sort((a, b) => a.rating - b.rating)
+    .slice(0, REVIEWS_PER_APP);
+  return { reviews, costUsd: r.costUsd, failed: 0 };
 }
