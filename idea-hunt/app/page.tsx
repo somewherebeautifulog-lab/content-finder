@@ -24,7 +24,7 @@ export default async function Home() {
           <ol className="muted" style={{ paddingLeft: 18, margin: 0, fontSize: 14 }}>
             <li>Searches Reddit (last 12 months) for people saying “is there an app…”, “I’d pay…”, “I wish…”, “alternative to…” about your topic, and reads the comments.</li>
             <li>Finds the most used apps on the App Store and Google Play and reads their 1–3★ reviews.</li>
-            <li>Claude groups it into problems and counts how many <b>different people</b> describe each one. 3+ people = worth building.</li>
+            <li>Press <b>Download PDF</b> and send it to Claude in chat: Claude groups it into problems and counts how many <b>different people</b> describe each one. 3+ people = worth building. (With an Anthropic key in Vercel, the app does this step by itself.)</li>
           </ol>
         </div>
         <h3 className="title" style={{ margin: "18px 0 8px" }}>Your hunts</h3>

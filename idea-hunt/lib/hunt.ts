@@ -35,6 +35,12 @@ export function newHunt(topic: string, subreddits: string[], useReddit: boolean,
 export async function runStep(id: string, step: StepName): Promise<Hunt> {
   const h = await getHunt(id);
   if (!h) throw new Error("Hunt not found");
+  if (step === "analyze" && !process.env.ANTHROPIC_API_KEY) {
+    h.steps.analyze = "skip";
+    h.stepNotes.analyze = "No Anthropic key: download the results below and send them to Claude in chat";
+    await saveHunt(h);
+    return h;
+  }
   if ((await capLeft()) < EST[step]) {
     h.steps[step] = "error";
     h.stepNotes[step] = "Monthly spending limit reached (MONTHLY_CAP_USD)";

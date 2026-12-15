@@ -105,9 +105,9 @@ export default function HuntView({ hunt }: { hunt: Hunt }) {
                 {hunt.steps[s] === "done" ? "✅" : hunt.steps[s] === "error" ? "⚠️" : hunt.steps[s] === "skip" ? "➖" : running === s ? "⏳" : "○"} {STEP_LABEL[s]}
                 {hunt.stepNotes[s] && <span className="muted"> · {hunt.stepNotes[s]}</span>}
               </span>
-              {!running && (hunt.steps[s] === "error" || (s === "analyze" && hunt.steps[s] === "done")) && (
+              {!running && (hunt.steps[s] === "error" || (s === "analyze" && hunt.steps[s] !== "todo")) && (
                 <button className="small" onClick={() => rerun(s)}>
-                  {s === "analyze" && hunt.steps[s] === "done" ? "Analyze again" : "Retry"}
+                  {s === "analyze" && hunt.steps[s] === "done" ? "Analyze again" : s === "analyze" && hunt.steps[s] === "skip" ? "Analyze with Claude" : "Retry"}
                 </button>
               )}
             </div>
@@ -115,6 +115,19 @@ export default function HuntView({ hunt }: { hunt: Hunt }) {
         </div>
         {msg && <p className="muted" style={{ marginBottom: 0 }}>{msg}</p>}
         <p className="muted" style={{ marginBottom: 0 }}>Cost so far: ${hunt.costUsd.toFixed(3)}</p>
+        {!running && (hunt.posts.length > 0 || hunt.apps.length > 0) && (
+          <>
+            <div className="label">Send to Claude in chat</div>
+            <div className="btns" style={{ marginTop: 6 }}>
+              <a className="btn primary" href={`/hunt/${hunt.id}/print`} target="_blank" rel="noreferrer">
+                Download PDF
+              </a>
+              <a className="btn" href={`/api/export/${hunt.id}`}>
+                Download text file
+              </a>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="sub">
@@ -260,7 +273,7 @@ export default function HuntView({ hunt }: { hunt: Hunt }) {
               {a.reviews.map((v) => (
                 <div key={v.id} className="cm">
                   <span className="muted">
-                    {"★".repeat(v.rating)} · {v.date.slice(0, 12)}
+                    {"★".repeat(v.rating)} · {v.date.includes("T") ? v.date.slice(0, 10) : v.date}
                   </span>
                   {"\n"}
                   {v.title ? `${v.title}: ` : ""}

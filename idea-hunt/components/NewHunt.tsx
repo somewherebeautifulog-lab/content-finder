@@ -45,7 +45,7 @@ export default function NewHunt() {
       {err && <p className="err">{err}</p>}
       <div className="btns">
         <button className="primary" disabled={busy || !topic.trim()}>
-          {busy ? "Starting…" : "Start hunt (about $0.05 data + $0.10–0.30 Claude)"}
+          {busy ? "Starting…" : "Start hunt (about $0.02)"}
         </button>
       </div>
     </form>
