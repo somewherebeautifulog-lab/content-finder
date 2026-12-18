@@ -47,6 +47,8 @@ export interface RadarPost {
   inter: number;
   /** Times the page's usual. */
   times: number;
+  /** Older viral posts: the niche the post was saved under. */
+  niche?: string;
 }
 
 interface RadarRun {
@@ -116,41 +118,76 @@ export interface Radar {
   /** Niches whose pages were put on the radar, and post batches loaded (each happens once). */
   seededNiches?: string[];
   seededBatches?: string[];
-  /** The best posts ever seen (2× their page's usual or more), kept after they leave the 7-day window. */
+  /** Old place of the saved best posts (moved to their own file, radar-old.json). */
   best?: RadarPost[];
+  /** Older viral posts kept per niche (the posts are in radar-old.json). */
+  oldCounts?: Record<string, number>;
+  /** What the current posts looked like when last added to the older viral posts (skips needless work). */
+  oldSig?: string;
+  /** The older viral posts were rebuilt from the export files once (1,000 a niche). */
+  oldV2?: boolean;
 }
 
 const EMPTY: Radar = { watch: [], posts: [] };
 export const getRadar = (pageId: string) => readJson<Radar>(`pages/${pageId}/radar.json`, { ...EMPTY, watch: [], posts: [] });
 /** Saves the radar. Marks are only changed by markRadarPost: every other save keeps the stored ones,
  * so a scan running in the background can't wipe a mark made meanwhile. */
-async function saveRadar(pageId: string, r: Radar, ownUsed = false) {
+async function saveRadar(pageId: string, r: Radar, ownUsed = false, extraOld: RadarPost[] = []) {
   const stored = await getRadar(pageId);
   if (!ownUsed) r.used = stored.used;
-  r.best = mergeBest(stored.best ?? r.best ?? [], r.posts, r.watch);
+  // Older viral posts: only when the posts changed (or old saved best is still in the radar file).
+  const legacy = r.best ?? stored.best;
+  const sig = `${r.posts.length}:${r.posts.reduce((s, p) => s + p.inter + p.times, 0)}`;
+  // While a read runs, posts are graded for the moment: they are added when it ends.
+  if (legacy || extraOld.length || (!r.job && (sig !== stored.oldSig || !stored.oldCounts))) {
+    const old = await getOld(pageId);
+    const merged = mergeOld([...(legacy ?? []), ...old], [...extraOld, ...r.posts], r.watch);
+    await writeJson(oldPath(pageId), merged);
+    r.oldCounts = {};
+    for (const p of merged) r.oldCounts[p.niche ?? MY_NICHE] = (r.oldCounts[p.niche ?? MY_NICHE] ?? 0) + 1;
+    r.oldSig = sig;
+  } else {
+    r.oldCounts = stored.oldCounts ?? r.oldCounts;
+    r.oldSig = stored.oldSig ?? r.oldSig;
+  }
+  delete r.best;
   await writeJson(`pages/${pageId}/radar.json`, r);
 }
 
-const BEST_KEEP = 200; // best posts kept per niche after they leave the 7-day window
-const BEST_MIN = 2; // only posts at 2× their page's usual or more
+const OLD_KEEP = 1000; // older viral posts kept per niche
+const OLD_MIN = 2; // only posts at 2× their page's usual or more
+const oldPath = (pageId: string) => `pages/${pageId}/radar-old.json`;
+const getOld = (pageId: string) => readJson<RadarPost[]>(oldPath(pageId), []);
 
-/** Adds the current posts to the saved best: the newest numbers win, the top 200 by "× usual" of each niche stay. */
-function mergeBest(best: RadarPost[], posts: RadarPost[], watch: WatchPage[]): RadarPost[] {
-  const byId = new Map(best.map((p) => [p.id, p]));
-  for (const p of posts) {
-    if (p.times >= BEST_MIN) byId.set(p.id, p);
-    else byId.delete(p.id); // a regraded post that fell below 2× leaves too
-  }
+/**
+ * Older viral posts: a post at 2× or more stays until a better one pushes it out of its niche's 1,000
+ * (best = most times its page's usual). A post already there gets its newest numbers; nothing else changes.
+ */
+function mergeOld(old: RadarPost[], posts: RadarPost[], watch: WatchPage[]): RadarPost[] {
   const nicheOf = new Map(watch.map((w) => [norm(w.url), w.niche ?? MY_NICHE]));
+  const byId = new Map<string, RadarPost>();
+  for (const p of old) if (!byId.has(p.id)) byId.set(p.id, { ...p, niche: p.niche ?? nicheOf.get(norm(p.pageUrl)) ?? MY_NICHE });
+  for (const p of posts) {
+    const had = byId.get(p.id);
+    if (had) byId.set(p.id, { ...p, niche: had.niche, times: p.times > 0 ? p.times : had.times });
+    else if (p.times >= OLD_MIN) byId.set(p.id, { ...p, niche: p.niche ?? nicheOf.get(norm(p.pageUrl)) ?? MY_NICHE });
+  }
   const count = new Map<string, number>();
   return [...byId.values()]
     .sort((a, b) => b.times - a.times)
     .filter((p) => {
-      const k = nicheOf.get(norm(p.pageUrl)) ?? MY_NICHE;
+      const k = p.niche ?? MY_NICHE;
       const c = (count.get(k) ?? 0) + 1;
       count.set(k, c);
-      return c <= BEST_KEEP;
+      return c <= OLD_KEEP;
     });
+}
+
+/** Older viral posts of one niche ("all": the best 1,000 of every niche together). */
+export async function getOldPosts(pageId: string, niche: string): Promise<RadarPost[]> {
+  const old = await getOld(pageId);
+  if (niche === "*") return old; // every niche, for looking a post up
+  return niche === "all" ? old.slice(0, OLD_KEEP) : old.filter((p) => (p.niche ?? MY_NICHE) === niche);
 }
 
 const POSTS_CALL_USD = 0.00188; // ScrapeCreators page posts: ~3 posts a call, with shares
@@ -328,7 +365,7 @@ export async function seedNiches(pageId: string): Promise<Radar> {
   const todo = Object.keys(NICHE_PAGES).filter((n) => !niches.has(n));
   const key = process.env.NICHE_SEED_KEY;
   const todoBatches = key ? SEED_BATCHES.filter((b) => !batches.has(b.id)) : [];
-  if (!todo.length && !todoBatches.length) return r;
+  if (!todo.length && !todoBatches.length && (r.oldV2 || !key)) return r;
   for (const niche of todo) {
     for (const [id, name] of NICHE_PAGES[niche]) {
       const u = fbUrl(id);
@@ -338,10 +375,16 @@ export async function seedNiches(pageId: string): Promise<Radar> {
     niches.add(niche);
   }
   for (const b of todoBatches) if (seedPosts(r, b.data, key!)) batches.add(b.id);
+  // Once: every viral post of the files goes into the older viral posts (they held only 200 a niche before).
+  const extra: RadarPost[] = [];
+  if (!r.oldV2 && key) {
+    for (const b of SEED_BATCHES) seedPosts(r, b.data, key, extra);
+    r.oldV2 = true;
+  }
   r.seededNiches = [...niches];
   r.seededBatches = [...batches];
   r.nicheSeeded = true;
-  await saveRadar(pageId, r);
+  await saveRadar(pageId, r, false, extra);
   return r;
 }
 
@@ -351,7 +394,7 @@ const SEED_BATCHES = [
 ];
 
 /** Loads one encrypted batch of the niche pages' posts (only pages on the radar). */
-function seedPosts(r: Radar, seed: string, key: string): boolean {
+function seedPosts(r: Radar, seed: string, key: string, into?: RadarPost[]): boolean {
   try {
     const raw = Buffer.from(seed, "base64");
     const d = createDecipheriv("aes-256-gcm", Buffer.from(key, "base64"), raw.subarray(0, 12));
@@ -361,7 +404,7 @@ function seedPosts(r: Radar, seed: string, key: string): boolean {
       { usual: number; posts: Omit<FileRow, "pageUrl" | "usual">[] }
     >;
     const rows: FileRow[] = Object.entries(data).flatMap(([id, e]) => e.posts.map((p) => ({ ...p, pageUrl: fbUrl(id), usual: e.usual })));
-    addFilePosts(r, rows);
+    addFilePosts(r, rows, into);
     return true;
   } catch (e) {
     console.error("niche posts not loaded", e);
@@ -386,9 +429,9 @@ export async function importFilePosts(pageId: string, rows: FileRow[]): Promise<
   return `Imported ${n} posts from ${pages} pages${skipped ? ` (${skipped} skipped: their pages aren't on your radar)` : ""}`;
 }
 
-function addFilePosts(r: Radar, rows: FileRow[]) {
+function addFilePosts(r: Radar, rows: FileRow[], into: RadarPost[] = r.posts) {
   const byUrl = new Map(r.watch.map((w) => [norm(w.url), w]));
-  const have = new Set(r.posts.map((p) => p.id));
+  const have = new Set(into.map((p) => p.id));
   const pages = new Set<string>();
   let n = 0;
   let skipped = 0;
@@ -404,7 +447,7 @@ function addFilePosts(r: Radar, rows: FileRow[]) {
     const reactions = Number(x.reactions) || 0;
     const comments = Number(x.comments) || 0;
     const shares = Number(x.shares) || 0;
-    r.posts.push({
+    into.push({
       id: String(x.id),
       url: String(x.url ?? ""),
       text: String(x.text ?? "").slice(0, 1500),
@@ -419,6 +462,7 @@ function addFilePosts(r: Radar, rows: FileRow[]) {
       views: 0,
       inter: reactions + comments + shares,
       times: Math.round((Number(x.times) || 0) * 10) / 10,
+      ...(w.niche ? { niche: w.niche } : {}),
     });
     pages.add(w.url);
     n++;

@@ -25,7 +25,7 @@ const WINDOWS = [
   { k: 1, label: "24 h" },
   { k: 3, label: "3 days" },
   { k: 7, label: "7 days" },
-  { k: 0, label: "Saved best" },
+  { k: 0, label: "Older viral" },
 ] as const;
 
 // One mark at a time, so two quick clicks can't overwrite each other on the server.
@@ -133,6 +133,8 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
   const [sort, setSort] = useState<"times" | "shares" | "inter">("times");
   const [niche, setNiche] = useState<string>("all");
   const [addTo, setAddTo] = useState<string>(MY_NICHE);
+  const [old, setOld] = useState<{ key: string; posts: RadarPost[] } | null>(null);
+  const [showN, setShowN] = useState(100);
   const inFlight = useRef(false);
   const working = !!radar.job;
 
@@ -164,13 +166,28 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
   const nicheOf = new Map(radar.watch.map((w) => [w.url, w.niche ?? MY_NICHE]));
   const nicheOfPost = (p: RadarPost) => nicheOf.get(p.pageUrl) ?? MY_NICHE;
   const niches = [MY_NICHE, ...Object.keys(NICHE_PAGES)];
-  const inNiche = (p: RadarPost) => niche === "all" || nicheOfPost(p) === niche;
+  const inNiche = (p: RadarPost) => niche === "all" || (p.niche ?? nicheOfPost(p)) === niche;
   const pagesShown = radar.watch.filter((w) => niche === "all" || (w.niche ?? MY_NICHE) === niche);
 
-  // "Saved best" (days 0): the top 200 posts ever seen, older ones included.
+  // "Older viral" (days 0): up to 1,000 best posts of each niche, kept until better ones replace them.
+  // Loaded only when opened (they are many).
   const saved = days === 0;
+  const oldKey = `${niche}|${radar.oldSig ?? ""}`;
+  useEffect(() => {
+    if (!saved || old?.key === oldKey) return;
+    let gone = false;
+    post<{ posts?: RadarPost[] }>("/api/run", { pageId, action: "radarOld", target: niche }).then((j) => {
+      if (!gone) setOld({ key: oldKey, posts: j.posts ?? [] });
+    });
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved, oldKey]);
+  useEffect(() => setShowN(100), [niche, days, min, video, usedView, sort]);
+  const oldCount = niche === "all" ? Object.values(radar.oldCounts ?? {}).reduce((a, b) => a + b, 0) : (radar.oldCounts?.[niche] ?? 0);
   const since = saved ? 0 : Date.now() - days * 864e5;
-  const shown: RadarPost[] = (saved ? (radar.best ?? []) : radar.posts).filter(
+  const shown: RadarPost[] = (saved ? (old?.key === oldKey ? old.posts : []) : radar.posts).filter(
     (p) =>
       inNiche(p) &&
       p.times >= min &&
@@ -312,7 +329,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
         <div className="chips" style={{ marginBottom: 6 }}>
           {WINDOWS.map((w) => (
             <button key={w.k} className={`chip ${days === w.k ? "on" : ""}`} onClick={() => setDays(w.k)}>
-              {w.k === 0 ? `${w.label} (${radar.best?.length ?? 0})` : w.label}
+              {w.k === 0 ? `${w.label} (${oldCount})` : w.label}
             </button>
           ))}
           {(["all", "photo", "video"] as const).map((v) => (
@@ -338,15 +355,23 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
         {shown.length ? (
           <table>
             <tbody>
-              {shown.map((p) => (
+              {shown.slice(0, showN).map((p) => (
                 <RadarRow key={p.id} p={p} pageId={pageId} usual={usual.get(p.pageUrl) ?? 0} usedAt={radar.used?.[p.id]} />
               ))}
             </tbody>
           </table>
-        ) : (
+        ) : null}
+        {shown.length > showN ? (
+          <button className="small" style={{ marginTop: 8 }} onClick={() => setShowN((n) => n + 100)}>
+            Show 100 more ({shown.length - showN} left)
+          </button>
+        ) : null}
+        {shown.length ? null : (
           <p className="muted" style={{ margin: 0 }}>
             {saved
-              ? "No saved posts yet: the best posts (2× or more) are saved here after each read."
+              ? old?.key !== oldKey
+                ? "Loading older viral posts…"
+                : "No older viral posts here yet: the best posts (2× or more) are kept here after each read."
               : radar.posts.length ? "Nothing at this level in this time window. Try “2×+” or “7 days”." : "No posts yet."}
           </p>
         )}
