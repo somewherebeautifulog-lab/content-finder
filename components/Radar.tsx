@@ -6,6 +6,7 @@ import { post } from "@/lib/client";
 import { COPY_BLOCKED, copyImage, proxied } from "@/lib/clientCopy";
 import MakePost from "./MakePost";
 import type { Radar as RadarData, RadarPost } from "@/lib/radar";
+import { MY_NICHE, NICHE_PAGES } from "@/lib/niches";
 
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : `${Math.round(n)}`);
 const grade = (t: number) => (t >= 10 ? "A+" : t >= 4 ? "A" : t >= 2 ? "B" : t >= 0.8 ? "C" : "");
@@ -130,6 +131,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
   const [usedView, setUsedView] = useState<"all" | "new" | "used">("all");
   const [url, setUrl] = useState("");
   const [sort, setSort] = useState<"times" | "shares" | "inter">("times");
+  const [niche, setNiche] = useState<string>("all");
   const inFlight = useRef(false);
   const working = !!radar.job;
 
@@ -157,11 +159,21 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [working]);
 
+  // Niche tabs: "My page" (pages like yours) plus each niche that has pages.
+  const nicheOf = new Map(radar.watch.map((w) => [w.url, w.niche ?? MY_NICHE]));
+  const nicheOfPost = (p: RadarPost) => nicheOf.get(p.pageUrl) ?? MY_NICHE;
+  const niches = [MY_NICHE, ...Object.keys(NICHE_PAGES)].filter((n) => radar.watch.some((w) => (w.niche ?? MY_NICHE) === n));
+  const missingNiches = Object.keys(NICHE_PAGES).filter((n) => !radar.watch.some((w) => w.niche === n));
+  const off = new Set(radar.nicheOff ?? []);
+  const inNiche = (p: RadarPost) => niche === "all" || nicheOfPost(p) === niche;
+  const pagesShown = radar.watch.filter((w) => niche === "all" || (w.niche ?? MY_NICHE) === niche);
+
   // "Saved best" (days 0): the top 200 posts ever seen, older ones included.
   const saved = days === 0;
   const since = saved ? 0 : Date.now() - days * 864e5;
   const shown: RadarPost[] = (saved ? (radar.best ?? []) : radar.posts).filter(
     (p) =>
+      inNiche(p) &&
       p.times >= min &&
       Date.parse(p.postedAt) >= since &&
       (video === "all" || (video === "video") === p.video) &&
@@ -176,13 +188,18 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
       <div className="card">
         <h3 className="title">Viral radar</h3>
         <p className="muted" style={{ marginTop: 0 }}>
-          Posts from pages that post content like yours, each compared with <b>its own page&apos;s usual</b> (median reactions + comments +
+          Posts from pages like yours and from pages in other niches (pick a niche tab below), each compared with <b>its own page&apos;s usual</b> (median reactions + comments +
           shares of its last 30 posts). 2× = twice what that page normally gets. It reads every page once a day by itself.
         </p>
         <div className="btns">
           {!radar.watch.some((w) => w.addedBy === "you") && (
             <button className="primary" disabled={busy || working} onClick={() => act("radarStarter")}>
               Add recommended pages
+            </button>
+          )}
+          {missingNiches.length > 0 && (
+            <button className="primary" disabled={busy || working} onClick={() => act("radarNiches")} title="First read about $2-4, then about $0.40-0.70 a day for all niches">
+              Add pages for {missingNiches.length} niches ({missingNiches.join(", ")})
             </button>
           )}
           <button disabled={busy || working} onClick={() => act("radarFind")}>
@@ -251,6 +268,26 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
       )}
 
       <div className="card">
+        {niches.length > 1 && (
+          <div className="chips" style={{ marginBottom: 6 }}>
+            <span className="muted">Niche:</span>
+            {["all", ...niches].map((n) => (
+              <button key={n} className={`chip ${niche === n ? "on" : ""}`} onClick={() => setNiche(n)}>
+                {n === "all" ? "All niches" : n}
+                {n !== "all" && off.has(n) ? " (off)" : ""}
+              </button>
+            ))}
+          </div>
+        )}
+        {niche !== "all" && (
+          <p className="muted" style={{ margin: "0 0 6px" }}>
+            {pagesShown.length} pages in {niche} ·{" "}
+            {off.has(niche) ? "not read now (saves money); its posts stay" : "read every day"}{" "}
+            <button className="small" disabled={busy || working} onClick={() => act("radarNicheOn", { target: niche, used: off.has(niche) })}>
+              {off.has(niche) ? "Turn reading on" : "Turn reading off"}
+            </button>
+          </p>
+        )}
         <div className="chips" style={{ marginBottom: 6 }}>
           {GRADES.map((g) => (
             <button key={g.k} className={`chip ${min === g.min ? "on" : ""}`} onClick={() => setMin(g.min)}>
@@ -303,7 +340,9 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
 
       <details className="card">
         <summary>
-          <b>Pages on your radar ({radar.watch.length})</b>
+          <b>
+            Pages on your radar ({niche === "all" ? radar.watch.length : `${pagesShown.length} in ${niche}`})
+          </b>
         </summary>
         <p className="muted">Remove any that don&apos;t fit. Add pages you know: paste one or many links (one per line).</p>
         <div className="row" style={{ gap: 6, marginBottom: 8 }}>
@@ -321,7 +360,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
         </div>
         <table>
           <tbody>
-            {radar.watch.map((w) => (
+            {pagesShown.map((w) => (
               <tr key={w.url}>
                 <td>
                   <a href={w.url} target="_blank" rel="noreferrer">{w.name || short(w.url)}</a>
@@ -332,7 +371,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
                         ? ` · ${w.cover.posts} posts, only back to ${new Date(w.cover.back ?? Date.now()).toLocaleDateString()} (read limit)`
                         : ` · ${w.cover.posts} posts in 7 days, all read ✓`)}
                     {w.error && ` · couldn't read: ${w.error}`}
-                    {w.addedBy === "you" && " · added by you"}
+                    {w.niche ? ` · ${w.niche}` : w.addedBy === "you" ? " · added by you" : ""}
                   </div>
                 </td>
                 <td style={{ width: 40 }}>
