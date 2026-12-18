@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { post } from "@/lib/client";
-import { COPY_BLOCKED, copyImage, proxied } from "@/lib/clientCopy";
+import { COPY_BLOCKED, copyImage, postImage } from "@/lib/clientCopy";
 import MakePost from "./MakePost";
 import type { Radar as RadarData, RadarPost } from "@/lib/radar";
 import { MY_NICHE, NICHE_PAGES } from "@/lib/niches";
@@ -41,6 +41,10 @@ function RadarRow({ p, pageId, usual, usedAt }: { p: RadarPost; pageId: string; 
   const [note, setNote] = useState("");
   const [more, setMore] = useState(false);
   const text = p.text || "";
+  // Picture: Facebook's link first (fast); if it's missing or expired, the app takes it from the post; else none.
+  const fb = /facebook\.com\//i.test(p.url);
+  const [img, setImg] = useState<"direct" | "post" | "none">(p.image ? "direct" : fb ? "post" : "none");
+  const hasImg = img !== "none";
 
   function markUsed(v = true) {
     if (used === v) return;
@@ -48,11 +52,11 @@ function RadarRow({ p, pageId, usual, usedAt }: { p: RadarPost; pageId: string; 
     sendMark(pageId, p.id, v);
   }
   async function onCopyImage() {
-    if (!p.image) return;
+    if (!hasImg) return;
     markUsed();
     setNote("Copying…");
     try {
-      await copyImage(p.image);
+      await copyImage(postImage(p));
       setNote("Image copied ✓");
     } catch {
       setNote(COPY_BLOCKED);
@@ -71,14 +75,21 @@ function RadarRow({ p, pageId, usual, usedAt }: { p: RadarPost; pageId: string; 
   return (
     <tr className={used ? "usedrow" : ""}>
       <td style={{ width: 96, verticalAlign: "top" }}>
-        {p.image && (
-          <a href={proxied(p.image)} target="_blank" rel="noreferrer" style={{ position: "relative", display: "block" }}>
+        {hasImg && (
+          <a href={postImage(p)} target="_blank" rel="noreferrer" style={{ position: "relative", display: "block" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="thumb big" src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />
+            <img
+              className="thumb big"
+              src={img === "direct" ? p.image : postImage(p)}
+              alt=""
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onError={() => setImg(img === "direct" && fb ? "post" : "none")}
+            />
             {used && <span className="usedstamp">USED</span>}
           </a>
         )}
-        {!p.image && used && <span className="usedstamp static">USED</span>}
+        {!hasImg && used && <span className="usedstamp static">USED</span>}
       </td>
       <td style={{ verticalAlign: "top" }}>
         <div>
@@ -97,9 +108,9 @@ function RadarRow({ p, pageId, usual, usedAt }: { p: RadarPost; pageId: string; 
           {fmt(p.comments)} comments{p.views ? ` · ${fmt(p.views)} views` : ""} · {age(p.postedAt)}
         </div>
         <div className="pinrow" style={{ marginTop: 6 }}>
-          {p.image && <button className="primary" onClick={onCopyImage}>Copy image</button>}
-          {p.image && (
-            <a className="btn" href={proxied(p.image, true)} download onClick={() => markUsed()}>
+          {hasImg && <button className="primary" onClick={onCopyImage}>Copy image</button>}
+          {hasImg && (
+            <a className="btn" href={postImage(p, true)} download onClick={() => markUsed()}>
               Download
             </a>
           )}
