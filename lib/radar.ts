@@ -113,21 +113,30 @@ export const getRadar = (pageId: string) => readJson<Radar>(`pages/${pageId}/rad
 async function saveRadar(pageId: string, r: Radar, ownUsed = false) {
   const stored = await getRadar(pageId);
   if (!ownUsed) r.used = stored.used;
-  r.best = mergeBest(stored.best ?? r.best ?? [], r.posts);
+  r.best = mergeBest(stored.best ?? r.best ?? [], r.posts, r.watch);
   await writeJson(`pages/${pageId}/radar.json`, r);
 }
 
-const BEST_KEEP = 200; // best posts kept after they leave the 7-day window
+const BEST_KEEP = 200; // best posts kept per niche after they leave the 7-day window
 const BEST_MIN = 2; // only posts at 2× their page's usual or more
 
-/** Adds the current posts to the saved best: the newest numbers win, the top 200 by "× usual" stay. */
-function mergeBest(best: RadarPost[], posts: RadarPost[]): RadarPost[] {
+/** Adds the current posts to the saved best: the newest numbers win, the top 200 by "× usual" of each niche stay. */
+function mergeBest(best: RadarPost[], posts: RadarPost[], watch: WatchPage[]): RadarPost[] {
   const byId = new Map(best.map((p) => [p.id, p]));
   for (const p of posts) {
     if (p.times >= BEST_MIN) byId.set(p.id, p);
     else byId.delete(p.id); // a regraded post that fell below 2× leaves too
   }
-  return [...byId.values()].sort((a, b) => b.times - a.times).slice(0, BEST_KEEP);
+  const nicheOf = new Map(watch.map((w) => [norm(w.url), w.niche ?? MY_NICHE]));
+  const count = new Map<string, number>();
+  return [...byId.values()]
+    .sort((a, b) => b.times - a.times)
+    .filter((p) => {
+      const k = nicheOf.get(norm(p.pageUrl)) ?? MY_NICHE;
+      const c = (count.get(k) ?? 0) + 1;
+      count.set(k, c);
+      return c <= BEST_KEEP;
+    });
 }
 
 const POSTS_CALL_USD = 0.00188; // ScrapeCreators page posts: ~3 posts a call, with shares
@@ -307,8 +316,61 @@ export async function addNichePages(pageId: string) {
     }
   }
   await saveRadar(pageId, r);
-  return `Added ${added} pages in ${Object.keys(NICHE_PAGES).length} niches. Press “Read pages now”.`;
+  return `Added ${added} pages in ${Object.keys(NICHE_PAGES).length} niches. To see posts now, import your Content Radar files (free), or press “Read pages now”.`;
 }
+
+/** A post from a Content Radar export file (parsed in the browser). */
+export interface FileRow extends Omit<RadarPost, "pageUrl" | "views" | "inter"> {
+  pageUrl: string;
+  usual: number;
+}
+
+/**
+ * Loads posts from Content Radar export files, graded as in the file: no read, no cost.
+ * Only posts of pages on the radar are kept, so each lands in its page's niche tab.
+ */
+export async function importFilePosts(pageId: string, rows: FileRow[]): Promise<string> {
+  const r = await getRadar(pageId);
+  const byUrl = new Map(r.watch.map((w) => [norm(w.url), w]));
+  const have = new Set(r.posts.map((p) => p.id));
+  const pages = new Set<string>();
+  let n = 0;
+  let skipped = 0;
+  for (const x of Array.isArray(rows) ? rows.slice(0, 3000) : []) {
+    const w = x?.pageUrl ? byUrl.get(norm(String(x.pageUrl))) : undefined;
+    if (!w || !x.id || !Date.parse(x.postedAt)) {
+      skipped++;
+      continue;
+    }
+    if (!w.usual && !w.seen.length && x.usual > 0) w.usual = Math.max(1, Math.round(x.usual)); // until its own reads
+    if (have.has(String(x.id))) continue;
+    have.add(String(x.id));
+    const reactions = Number(x.reactions) || 0;
+    const comments = Number(x.comments) || 0;
+    const shares = Number(x.shares) || 0;
+    r.posts.push({
+      id: String(x.id),
+      url: String(x.url ?? ""),
+      text: String(x.text ?? "").slice(0, 1500),
+      image: x.image ? String(x.image) : undefined,
+      video: !!x.video,
+      pageUrl: w.url,
+      pageName: String(x.pageName ?? w.name ?? ""),
+      postedAt: new Date(x.postedAt).toISOString(),
+      reactions,
+      comments,
+      shares,
+      views: 0,
+      inter: reactions + comments + shares,
+      times: Math.round((Number(x.times) || 0) * 10) / 10,
+    });
+    pages.add(w.url);
+    n++;
+  }
+  await saveRadar(pageId, r);
+  return `Imported ${n} posts from ${pages.size} pages${skipped ? ` (${skipped} skipped: their pages aren't on your radar)` : ""}`;
+}
+
 
 /** Turns reading a niche's pages on or off. */
 export async function setNicheOn(pageId: string, niche: string, on: boolean) {
@@ -615,7 +677,7 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
   if (job.kind === "scan") {
     for (const w of r.watch) {
       const base = w.seen.slice(0, BASELINE).map((s) => s.inter);
-      w.usual = base.length >= 5 ? Math.max(1, Math.round(median(base))) : undefined;
+      w.usual = base.length >= 5 ? Math.max(1, Math.round(median(base))) : w.usual; // else the file's usual, if any
       const errs = job.runs.filter((x) => norm(x.pageUrl) === norm(w.url) && x.error);
       w.error = errs.length && !w.seen.length ? errs[0].error : undefined;
       const mine = r.posts.filter((p) => norm(p.pageUrl) === norm(w.url) && Date.parse(p.postedAt) > fresh);
@@ -627,7 +689,7 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
       .filter((p) => Date.parse(p.postedAt) > Date.now() - KEEP_DAYS * day && usual.has(norm(p.pageUrl)))
       .map((p) => {
         const u = usual.get(norm(p.pageUrl));
-        return { ...p, times: u ? Math.round((p.inter / u) * 10) / 10 : 0 };
+        return { ...p, times: u ? Math.round((p.inter / u) * 10) / 10 : p.times };
       })
       .sort((a, b) => b.times - a.times);
     const allFailed = failed > 0 && failed === job.runs.length;

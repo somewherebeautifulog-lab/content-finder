@@ -28,6 +28,59 @@ const WINDOWS = [
   { k: 0, label: "Saved best" },
 ] as const;
 
+/** Parses a CSV file (quoted fields may hold commas, quotes and new lines). */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let f = "";
+  let q = false;
+  const t = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) {
+      if (c === '"' && t[i + 1] === '"') (f += '"'), i++;
+      else if (c === '"') q = false;
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") row.push(f), (f = "");
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && t[i + 1] === "\n") i++;
+      row.push(f), rows.push(row), (row = []), (f = "");
+    } else f += c;
+  }
+  if (f || row.length) row.push(f), rows.push(row);
+  return rows.filter((r) => r.some((x) => x.trim()));
+}
+
+/** Content Radar export rows -> posts to import (only posts at 1× their page's usual or more). */
+function fileRows(text: string) {
+  const [head, ...rows] = parseCsv(text);
+  const col = (name: string) => head.findIndex((h) => h.trim().toLowerCase().startsWith(name.toLowerCase()));
+  const c = {
+    link: col("Post link"), page: col("Page"), pageUrl: col("Page link"), format: col("Format"), at: col("Published"),
+    times: col("Times its Page"), usual: col("Page's usual"), rea: col("Reactions"), com: col("Comments"), sh: col("Shares"),
+    text: col("Caption"), img: col("Picture link"), id: col("Post id"),
+  };
+  if (c.link < 0 || c.pageUrl < 0 || c.times < 0) return null;
+  return rows
+    .map((r) => ({
+      id: (r[c.id] || r[c.link] || "").split("_").pop()?.replace(/\/+$/, "").split("/").pop() ?? "",
+      url: r[c.link],
+      pageUrl: r[c.pageUrl],
+      pageName: r[c.page],
+      video: /reel|video/i.test(r[c.format] ?? ""),
+      postedAt: (r[c.at] ?? "").replace(" ", "T") + "Z",
+      times: Number(r[c.times]) || 0,
+      usual: Number(r[c.usual]) || 0,
+      reactions: Number(r[c.rea]) || 0,
+      comments: Number(r[c.com]) || 0,
+      shares: Number(r[c.sh]) || 0,
+      text: (r[c.text] ?? "").slice(0, 800),
+      image: r[c.img] || undefined,
+    }))
+    .filter((x) => x.id && x.times >= 1);
+}
+
 // One mark at a time, so two quick clicks can't overwrite each other on the server.
 let markQueue: Promise<unknown> = Promise.resolve();
 function sendMark(pageId: string, id: string, used: boolean) {
@@ -135,6 +188,25 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
   const inFlight = useRef(false);
   const working = !!radar.job;
 
+  /** Imports posts from Content Radar export files, one file per request (no read, no cost). */
+  async function importFiles(files: FileList | null) {
+    if (!files?.length) return;
+    setBusy(true);
+    const out: string[] = [];
+    for (const f of Array.from(files)) {
+      const rows = fileRows(await f.text());
+      if (!rows) {
+        out.push(`${f.name}: not a Content Radar export`);
+        continue;
+      }
+      const j = await post("/api/run", { pageId, action: "radarImport", rows });
+      out.push(`${f.name.replace(/\.csv$/i, "")}: ${j.message ?? j.error ?? "?"}`);
+    }
+    setMsg(out.join(" · "));
+    setBusy(false);
+    router.refresh();
+  }
+
   async function act(action: string, extra: object = {}) {
     setBusy(true);
     const j = await post("/api/run", { pageId, action, ...extra });
@@ -208,6 +280,20 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
           <button className={radar.watch.length ? "primary" : ""} disabled={busy || working || !radar.watch.length} onClick={() => act("radarScan")}>
             Read pages now
           </button>
+          <label className="btn" style={busy || working ? { opacity: 0.5 } : undefined} title="Content Radar export files (.csv): their posts of pages on your radar are added, free">
+            Import posts from files (free)
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              multiple
+              hidden
+              disabled={busy || working}
+              onChange={(e) => {
+                importFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
         </div>
         {(working || msg) && (
           <p className="muted" style={{ marginBottom: 0 }}>

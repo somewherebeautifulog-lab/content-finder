@@ -4,11 +4,11 @@ import { addSpend } from "@/lib/store";
 import { clearPins, getPinterest, markPin, searchPins } from "@/lib/pinterest";
 import { deleteDraft, makePost, type Target } from "@/lib/postWriter";
 import { pollSrImage, rerollSrImage } from "@/lib/srWriter";
-import { STARTER_PAGES, addNichePages, setNicheOn, getRadar, addWatch, markRadarPost, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
+import { STARTER_PAGES, addNichePages, importFilePosts, type FileRow, setNicheOn, getRadar, addWatch, markRadarPost, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
 
 export const maxDuration = 300;
 
-type Body = { pageId: string; url?: string; action: "makePost" | "draftDelete" | "srImage" | "srReroll" | "pinSearch" | "pinClear" | "pinUse" | "radarUse" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarNiches" | "radarNicheOn" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; onlyNew?: boolean; id?: string; used?: boolean; target?: string; kind?: "radar" | "pin"; note?: string };
+type Body = { pageId: string; url?: string; action: "makePost" | "draftDelete" | "srImage" | "srReroll" | "pinSearch" | "pinClear" | "pinUse" | "radarUse" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarNiches" | "radarNicheOn" | "radarImport" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; onlyNew?: boolean; id?: string; used?: boolean; target?: string; kind?: "radar" | "pin"; note?: string; rows?: FileRow[] };
 
 /** Every step the app can start by hand. */
 export async function POST(request: Request) {
@@ -62,6 +62,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: "Added the recommended pages. Press “Read pages now”." });
     case "radarNiches":
       return NextResponse.json({ message: await addNichePages(b.pageId) });
+    case "radarImport":
+      return NextResponse.json({ message: await importFilePosts(b.pageId, b.rows ?? []) });
     case "radarNicheOn":
       return NextResponse.json({ message: await setNicheOn(b.pageId, b.target ?? "", b.used !== false) });
     case "radarClearAuto":
