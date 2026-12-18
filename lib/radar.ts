@@ -97,6 +97,8 @@ export interface Radar {
   skip?: string[];
   /** Posts of your added pages already searched for look-alike pages. */
   seedDone?: string[];
+  /** The best posts ever seen (2× their page's usual or more), kept after they leave the 7-day window. */
+  best?: RadarPost[];
 }
 
 const EMPTY: Radar = { watch: [], posts: [] };
@@ -104,8 +106,23 @@ export const getRadar = (pageId: string) => readJson<Radar>(`pages/${pageId}/rad
 /** Saves the radar. Marks are only changed by markRadarPost: every other save keeps the stored ones,
  * so a scan running in the background can't wipe a mark made meanwhile. */
 async function saveRadar(pageId: string, r: Radar, ownUsed = false) {
-  if (!ownUsed) r.used = (await getRadar(pageId)).used;
+  const stored = await getRadar(pageId);
+  if (!ownUsed) r.used = stored.used;
+  r.best = mergeBest(stored.best ?? r.best ?? [], r.posts);
   await writeJson(`pages/${pageId}/radar.json`, r);
+}
+
+const BEST_KEEP = 200; // best posts kept after they leave the 7-day window
+const BEST_MIN = 2; // only posts at 2× their page's usual or more
+
+/** Adds the current posts to the saved best: the newest numbers win, the top 200 by "× usual" stay. */
+function mergeBest(best: RadarPost[], posts: RadarPost[]): RadarPost[] {
+  const byId = new Map(best.map((p) => [p.id, p]));
+  for (const p of posts) {
+    if (p.times >= BEST_MIN) byId.set(p.id, p);
+    else byId.delete(p.id); // a regraded post that fell below 2× leaves too
+  }
+  return [...byId.values()].sort((a, b) => b.times - a.times).slice(0, BEST_KEEP);
 }
 
 const POSTS_CALL_USD = 0.00188; // ScrapeCreators page posts: ~3 posts a call, with shares

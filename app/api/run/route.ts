@@ -21,7 +21,8 @@ export async function POST(request: Request) {
         const p = (await getPinterest(b.pageId)).items.find((x) => x.id === id);
         if (p) source = { kind: "pin" as const, id, url: p.link || p.boardUrl || p.url, image: p.image, text: [p.title, p.text].filter(Boolean).join("\n") };
       } else {
-        const p = (await getRadar(b.pageId)).posts.find((x) => x.id === id);
+        const rd = await getRadar(b.pageId);
+        const p = [...rd.posts, ...(rd.best ?? [])].find((x) => x.id === id);
         if (p) source = { kind: "radar" as const, id, url: p.url, image: p.image, text: p.text };
       }
       if (!source) return NextResponse.json({ error: "That post is no longer in the list" });

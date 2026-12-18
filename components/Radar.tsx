@@ -24,6 +24,7 @@ const WINDOWS = [
   { k: 1, label: "24 h" },
   { k: 3, label: "3 days" },
   { k: 7, label: "7 days" },
+  { k: 0, label: "Saved best" },
 ] as const;
 
 // One mark at a time, so two quick clicks can't overwrite each other on the server.
@@ -156,8 +157,10 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [working]);
 
-  const since = Date.now() - days * 864e5;
-  const shown: RadarPost[] = radar.posts.filter(
+  // "Saved best" (days 0): the top 200 posts ever seen, older ones included.
+  const saved = days === 0;
+  const since = saved ? 0 : Date.now() - days * 864e5;
+  const shown: RadarPost[] = (saved ? (radar.best ?? []) : radar.posts).filter(
     (p) =>
       p.times >= min &&
       Date.parse(p.postedAt) >= since &&
@@ -258,7 +261,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
         <div className="chips" style={{ marginBottom: 6 }}>
           {WINDOWS.map((w) => (
             <button key={w.k} className={`chip ${days === w.k ? "on" : ""}`} onClick={() => setDays(w.k)}>
-              {w.label}
+              {w.k === 0 ? `${w.label} (${radar.best?.length ?? 0})` : w.label}
             </button>
           ))}
           {(["all", "photo", "video"] as const).map((v) => (
@@ -291,7 +294,9 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
           </table>
         ) : (
           <p className="muted" style={{ margin: 0 }}>
-            {radar.posts.length ? "Nothing at this level in this time window. Try “2×+” or “7 days”." : "No posts yet."}
+            {saved
+              ? "No saved posts yet: the best posts (2× or more) are saved here after each read."
+              : radar.posts.length ? "Nothing at this level in this time window. Try “2×+” or “7 days”." : "No posts yet."}
           </p>
         )}
       </div>
