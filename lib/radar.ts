@@ -2,7 +2,7 @@ import { addSpend, getConfig, getSpend, getState, readJson, writeJson } from "./
 import { getRun, isTerminal, runError, startRun, type MonidRun } from "./monid";
 import { fbUrl } from "./sources";
 import { MY_NICHE, NICHE_PAGES } from "./niches";
-import { NICHE_SEED } from "./nicheSeed";
+import { NICHE_SEED, NICHE_SEED_2 } from "./nicheSeed";
 import { createDecipheriv } from "crypto";
 import { gunzipSync } from "zlib";
 import { DEFAULT_PIN_TEXT, parseText } from "./pinKeywords";
@@ -111,8 +111,11 @@ export interface Radar {
   nicheReadAt?: Record<string, string>;
   /** The niche pages were put on the radar once (pages you remove stay removed). */
   nicheSeeded?: boolean;
-  /** Their posts from the Content Radar exports were loaded once. */
+  /** Their posts from the Content Radar exports were loaded once (first batch). */
   postsSeeded?: boolean;
+  /** Niches whose pages were put on the radar, and post batches loaded (each happens once). */
+  seededNiches?: string[];
+  seededBatches?: string[];
   /** The best posts ever seen (2× their page's usual or more), kept after they leave the 7-day window. */
   best?: RadarPost[];
 }
@@ -152,7 +155,7 @@ function mergeBest(best: RadarPost[], posts: RadarPost[], watch: WatchPage[]): R
 
 const POSTS_CALL_USD = 0.00188; // ScrapeCreators page posts: ~3 posts a call, with shares
 const SEARCH_CALL_USD = 0.016; // AnyAPI post search: up to 20 posts a call
-const MAX_WATCH = 120;
+const MAX_WATCH = 200;
 const BASELINE = 30; // posts used for a page's usual
 const KEEP_DAYS = 7;
 const FRESH_DAYS = 7; // keep paging until posts are older than this (the whole window the radar shows)
@@ -314,36 +317,43 @@ export async function addWatch(pageId: string, urls: string, niche?: string) {
   return r;
 }
 
-/** Puts the niche pages on the radar once, each in its niche (pages already on the radar keep their place). */
+/** Puts each niche's pages on the radar once, each in its niche, and loads their posts from the exports once.
+ * Pages you remove stay removed; pages already on the radar keep their place. */
 export async function seedNiches(pageId: string): Promise<Radar> {
   const r = await getRadar(pageId);
-  if (r.nicheSeeded && (r.postsSeeded || !process.env.NICHE_SEED_KEY)) return r;
-  if (r.nicheSeeded) {
-    seedPosts(r);
-    await saveRadar(pageId, r);
-    return r;
-  }
-  let added = 0;
-  for (const [niche, pages] of Object.entries(NICHE_PAGES)) {
-    for (const [id, name] of pages) {
+  // Older radars: the first 5 niches and their posts were done with single flags.
+  const firstFive = ["Animals", "Cats", "Health & Wellness", "Nostalgia", "Parenting"];
+  const niches = new Set(r.seededNiches ?? (r.nicheSeeded ? firstFive : []));
+  const batches = new Set(r.seededBatches ?? (r.postsSeeded ? ["dec18a"] : []));
+  const todo = Object.keys(NICHE_PAGES).filter((n) => !niches.has(n));
+  const key = process.env.NICHE_SEED_KEY;
+  const todoBatches = key ? SEED_BATCHES.filter((b) => !batches.has(b.id)) : [];
+  if (!todo.length && !todoBatches.length) return r;
+  for (const niche of todo) {
+    for (const [id, name] of NICHE_PAGES[niche]) {
       const u = fbUrl(id);
       if (r.watch.length >= MAX_WATCH || r.watch.some((w) => norm(w.url) === norm(u))) continue;
       r.watch.push({ url: u, name, addedBy: "you", niche, seen: [] });
-      added++;
     }
+    niches.add(niche);
   }
+  for (const b of todoBatches) if (seedPosts(r, b.data, key!)) batches.add(b.id);
+  r.seededNiches = [...niches];
+  r.seededBatches = [...batches];
   r.nicheSeeded = true;
-  seedPosts(r);
   await saveRadar(pageId, r);
   return r;
 }
 
-/** Loads the niche pages' posts from the encrypted exports, once (needs NICHE_SEED_KEY). */
-function seedPosts(r: Radar) {
-  const key = process.env.NICHE_SEED_KEY;
-  if (!key || r.postsSeeded) return;
+const SEED_BATCHES = [
+  { id: "dec18a", data: NICHE_SEED },
+  { id: "dec18b", data: NICHE_SEED_2 },
+];
+
+/** Loads one encrypted batch of the niche pages' posts (only pages on the radar). */
+function seedPosts(r: Radar, seed: string, key: string): boolean {
   try {
-    const raw = Buffer.from(NICHE_SEED, "base64");
+    const raw = Buffer.from(seed, "base64");
     const d = createDecipheriv("aes-256-gcm", Buffer.from(key, "base64"), raw.subarray(0, 12));
     d.setAuthTag(raw.subarray(12, 28));
     const data = JSON.parse(gunzipSync(Buffer.concat([d.update(raw.subarray(28)), d.final()])).toString("utf8")) as Record<
@@ -352,9 +362,10 @@ function seedPosts(r: Radar) {
     >;
     const rows: FileRow[] = Object.entries(data).flatMap(([id, e]) => e.posts.map((p) => ({ ...p, pageUrl: fbUrl(id), usual: e.usual })));
     addFilePosts(r, rows);
-    r.postsSeeded = true;
+    return true;
   } catch (e) {
     console.error("niche posts not loaded", e);
+    return false;
   }
 }
 
@@ -381,7 +392,7 @@ function addFilePosts(r: Radar, rows: FileRow[]) {
   const pages = new Set<string>();
   let n = 0;
   let skipped = 0;
-  for (const x of Array.isArray(rows) ? rows.slice(0, 3000) : []) {
+  for (const x of Array.isArray(rows) ? rows.slice(0, 5000) : []) {
     const w = x?.pageUrl ? byUrl.get(norm(String(x.pageUrl))) : undefined;
     if (!w || !x.id || !Date.parse(x.postedAt)) {
       skipped++;
