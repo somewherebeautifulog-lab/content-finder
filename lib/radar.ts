@@ -575,8 +575,14 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
         return { ...p, times: u ? Math.round((p.inter / u) * 10) / 10 : 0 };
       })
       .sort((a, b) => b.times - a.times);
-    r.lastScanAt = new Date().toISOString();
-    r.message = `Read ${r.watch.length} pages: ${r.posts.filter((p) => p.times >= 2).length} posts at 2× their page's usual or more${failed ? ` (${failed} reads failed)` : ""} · $${job.costUsd.toFixed(3)}`;
+    const allFailed = failed > 0 && failed === job.runs.length;
+    const why = job.runs.find((x) => x.error)?.error ?? "";
+    const wallet = /wallet|balance|insufficient|402/i.test(why);
+    // When every read failed (e.g. the Monid wallet was empty), the daily job tries again next time.
+    if (!allFailed) r.lastScanAt = new Date().toISOString();
+    r.message = allFailed
+      ? `No page could be read${wallet ? ": your Monid wallet is empty. Top it up, then press “Read pages now”" : `: ${why.slice(0, 160)}`}`
+      : `Read ${r.watch.length} pages: ${r.posts.filter((p) => p.times >= 2).length} posts at 2× their page's usual or more${failed ? ` (${failed} reads failed${wallet ? ": Monid wallet empty" : ""})` : ""} · $${job.costUsd.toFixed(3)}`;
   } else {
     r.lastFindAt = new Date().toISOString();
     r.message = `Found ${r.suggested?.length ?? 0} US pages with posts like yours: check them below and add the ones that fit${failed ? ` (${failed} searches failed)` : ""}`;
