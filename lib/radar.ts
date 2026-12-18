@@ -2,6 +2,9 @@ import { addSpend, getConfig, getSpend, getState, readJson, writeJson } from "./
 import { getRun, isTerminal, runError, startRun, type MonidRun } from "./monid";
 import { fbUrl } from "./sources";
 import { MY_NICHE, NICHE_PAGES } from "./niches";
+import { NICHE_SEED } from "./nicheSeed";
+import { createDecipheriv } from "crypto";
+import { gunzipSync } from "zlib";
 import { DEFAULT_PIN_TEXT, parseText } from "./pinKeywords";
 import type { OwnPostStat, PageConfig } from "./types";
 
@@ -108,6 +111,8 @@ export interface Radar {
   nicheReadAt?: Record<string, string>;
   /** The niche pages were put on the radar once (pages you remove stay removed). */
   nicheSeeded?: boolean;
+  /** Their posts from the Content Radar exports were loaded once. */
+  postsSeeded?: boolean;
   /** The best posts ever seen (2× their page's usual or more), kept after they leave the 7-day window. */
   best?: RadarPost[];
 }
@@ -312,7 +317,12 @@ export async function addWatch(pageId: string, urls: string, niche?: string) {
 /** Puts the niche pages on the radar once, each in its niche (pages already on the radar keep their place). */
 export async function seedNiches(pageId: string): Promise<Radar> {
   const r = await getRadar(pageId);
-  if (r.nicheSeeded) return r;
+  if (r.nicheSeeded && (r.postsSeeded || !process.env.NICHE_SEED_KEY)) return r;
+  if (r.nicheSeeded) {
+    seedPosts(r);
+    await saveRadar(pageId, r);
+    return r;
+  }
   let added = 0;
   for (const [niche, pages] of Object.entries(NICHE_PAGES)) {
     for (const [id, name] of pages) {
@@ -323,8 +333,29 @@ export async function seedNiches(pageId: string): Promise<Radar> {
     }
   }
   r.nicheSeeded = true;
+  seedPosts(r);
   await saveRadar(pageId, r);
   return r;
+}
+
+/** Loads the niche pages' posts from the encrypted exports, once (needs NICHE_SEED_KEY). */
+function seedPosts(r: Radar) {
+  const key = process.env.NICHE_SEED_KEY;
+  if (!key || r.postsSeeded) return;
+  try {
+    const raw = Buffer.from(NICHE_SEED, "base64");
+    const d = createDecipheriv("aes-256-gcm", Buffer.from(key, "base64"), raw.subarray(0, 12));
+    d.setAuthTag(raw.subarray(12, 28));
+    const data = JSON.parse(gunzipSync(Buffer.concat([d.update(raw.subarray(28)), d.final()])).toString("utf8")) as Record<
+      string,
+      { usual: number; posts: Omit<FileRow, "pageUrl" | "usual">[] }
+    >;
+    const rows: FileRow[] = Object.entries(data).flatMap(([id, e]) => e.posts.map((p) => ({ ...p, pageUrl: fbUrl(id), usual: e.usual })));
+    addFilePosts(r, rows);
+    r.postsSeeded = true;
+  } catch (e) {
+    console.error("niche posts not loaded", e);
+  }
 }
 
 /** A post from a Content Radar export file (parsed in the browser). */
@@ -339,6 +370,12 @@ export interface FileRow extends Omit<RadarPost, "pageUrl" | "views" | "inter"> 
  */
 export async function importFilePosts(pageId: string, rows: FileRow[]): Promise<string> {
   const r = await getRadar(pageId);
+  const { n, pages, skipped } = addFilePosts(r, rows);
+  await saveRadar(pageId, r);
+  return `Imported ${n} posts from ${pages} pages${skipped ? ` (${skipped} skipped: their pages aren't on your radar)` : ""}`;
+}
+
+function addFilePosts(r: Radar, rows: FileRow[]) {
   const byUrl = new Map(r.watch.map((w) => [norm(w.url), w]));
   const have = new Set(r.posts.map((p) => p.id));
   const pages = new Set<string>();
@@ -375,8 +412,7 @@ export async function importFilePosts(pageId: string, rows: FileRow[]): Promise<
     pages.add(w.url);
     n++;
   }
-  await saveRadar(pageId, r);
-  return `Imported ${n} posts from ${pages.size} pages${skipped ? ` (${skipped} skipped: their pages aren't on your radar)` : ""}`;
+  return { n, pages: pages.size, skipped };
 }
 
 
