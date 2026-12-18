@@ -68,6 +68,8 @@ interface RadarJob {
   thenScan?: boolean;
   /** "find": pages added so far. */
   found?: number;
+  /** "scan": the niche read (My page = your pages, read every day). */
+  niche?: string;
 }
 
 export interface Suggestion {
@@ -100,8 +102,12 @@ export interface Radar {
   skip?: string[];
   /** Posts of your added pages already searched for look-alike pages. */
   seedDone?: string[];
-  /** Niches whose pages are not read (to save money); their posts stay. */
+  /** Niches whose pages are not read (old switch, no longer used). */
   nicheOff?: string[];
+  /** When each niche was last read (niche pages are read only when you ask). */
+  nicheReadAt?: Record<string, string>;
+  /** The niche pages were put on the radar once (pages you remove stay removed). */
+  nicheSeeded?: boolean;
   /** The best posts ever seen (2× their page's usual or more), kept after they leave the 7-day window. */
   best?: RadarPost[];
 }
@@ -289,23 +295,24 @@ const running = (r: Radar) => !!r.job && Date.now() - Date.parse(r.job.startedAt
 // ---------- public actions ----------
 
 /** Adds one or many pages (links or page names, separated by spaces, commas or new lines). */
-export async function addWatch(pageId: string, urls: string) {
+export async function addWatch(pageId: string, urls: string, niche?: string) {
   const r = await getRadar(pageId);
   const list = urls.split(/[\s,]+/).map((x) => x.trim()).filter((x) => x && /[a-z0-9]/i.test(x));
   for (const x of list) {
     const u = fbUrl(x);
     if (r.watch.length >= MAX_WATCH || r.watch.some((w) => norm(w.url) === norm(u))) continue;
     const sug = r.suggested?.find((g) => norm(g.url) === norm(u));
-    r.watch.push({ url: u, name: sug?.name, addedBy: "you", seen: [] });
+    r.watch.push({ url: u, name: sug?.name, addedBy: "you", seen: [], ...(niche && niche !== MY_NICHE ? { niche } : {}) });
   }
   r.suggested = (r.suggested ?? []).filter((g) => !r.watch.some((w) => norm(w.url) === norm(g.url)));
   await saveRadar(pageId, r);
   return r;
 }
 
-/** Adds the niche pages (pages already on the radar keep their place). */
-export async function addNichePages(pageId: string) {
+/** Puts the niche pages on the radar once, each in its niche (pages already on the radar keep their place). */
+export async function seedNiches(pageId: string): Promise<Radar> {
   const r = await getRadar(pageId);
+  if (r.nicheSeeded) return r;
   let added = 0;
   for (const [niche, pages] of Object.entries(NICHE_PAGES)) {
     for (const [id, name] of pages) {
@@ -315,8 +322,9 @@ export async function addNichePages(pageId: string) {
       added++;
     }
   }
+  r.nicheSeeded = true;
   await saveRadar(pageId, r);
-  return `Added ${added} pages in ${Object.keys(NICHE_PAGES).length} niches. To see posts now, import your Content Radar files (free), or press “Read pages now”.`;
+  return r;
 }
 
 /** A post from a Content Radar export file (parsed in the browser). */
@@ -457,21 +465,20 @@ export async function removeWatch(pageId: string, url: string) {
 }
 
 /** Reads every watched page's newest posts (deeper the first time, to learn its usual). */
-export async function startScan(pageId: string): Promise<string> {
+export async function startScan(pageId: string, niche: string = MY_NICHE): Promise<string> {
   if (!process.env.MONID_API_KEY) return "MONID_API_KEY is missing";
   const r = await getRadar(pageId);
   if (running(r)) return "The radar is already working";
   if (!r.watch.length) return "No pages to watch yet: press “Find pages like mine” first, or add a page";
-  const off = new Set(r.nicheOff ?? []);
-  const active = r.watch.filter((w) => !off.has(w.niche ?? MY_NICHE));
-  if (!active.length) return "Every niche is turned off: turn one on to read its pages";
+  const active = r.watch.filter((w) => (w.niche ?? MY_NICHE) === niche);
+  if (!active.length) return `No pages in ${niche} yet`;
   const est = active.reduce((s, w) => s + (w.seen.length < BASELINE ? 12 : 8), 0) * POSTS_CALL_USD;
   if (est > (await budgetLeft())) return `Monthly cap reached: this scan needs about $${est.toFixed(2)}. Raise the cap in Settings.`;
-  const job: RadarJob = { kind: "scan", id: `${pageId}-scan-${Date.now().toString(36)}`, startedAt: new Date().toISOString(), runs: [], costUsd: 0 };
+  const job: RadarJob = { kind: "scan", niche, id: `${pageId}-scan-${Date.now().toString(36)}`, startedAt: new Date().toISOString(), runs: [], costUsd: 0 };
   job.runs = active.map((w) => ({ pageUrl: w.url, depth: 0, done: false }));
   await Promise.all(job.runs.map((run) => start(run, () => postsRun(pageId, job.id, run.pageUrl, 0))));
   r.job = job;
-  r.message = `Reading ${active.length} pages…`;
+  r.message = `Reading ${active.length} pages${niche === MY_NICHE ? "" : ` in ${niche}`}…`;
   await saveRadar(pageId, r);
   return r.message;
 }
@@ -696,10 +703,14 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
     const why = job.runs.find((x) => x.error)?.error ?? "";
     const wallet = /wallet|balance|insufficient|402/i.test(why);
     // When every read failed (e.g. the Monid wallet was empty), the daily job tries again next time.
-    if (!allFailed) r.lastScanAt = new Date().toISOString();
+    if (!allFailed) {
+      // The daily read (My page) waits 20 hours after the last one; a niche read keeps its own date.
+      if ((job.niche ?? MY_NICHE) === MY_NICHE) r.lastScanAt = new Date().toISOString();
+      else r.nicheReadAt = { ...(r.nicheReadAt ?? {}), [job.niche!]: new Date().toISOString() };
+    }
     r.message = allFailed
       ? `No page could be read${wallet ? ": your Monid wallet is empty. Top it up, then press “Read pages now”" : `: ${why.slice(0, 160)}`}`
-      : `Read ${inJob(r.watch, job).length} pages: ${r.posts.filter((p) => p.times >= 2).length} posts at 2× their page's usual or more${failed ? ` (${failed} reads failed${wallet ? ": Monid wallet empty" : ""})` : ""} · $${job.costUsd.toFixed(3)}`;
+      : `Read ${inJob(r.watch, job).length} pages${(job.niche ?? MY_NICHE) === MY_NICHE ? "" : ` in ${job.niche}`}: ${r.posts.filter((p) => p.times >= 2).length} posts at 2× their page's usual or more${failed ? ` (${failed} reads failed${wallet ? ": Monid wallet empty" : ""})` : ""} · $${job.costUsd.toFixed(3)}`;
   } else {
     r.lastFindAt = new Date().toISOString();
     r.message = `Found ${r.suggested?.length ?? 0} US pages with posts like yours: check them below and add the ones that fit${failed ? ` (${failed} searches failed)` : ""}`;

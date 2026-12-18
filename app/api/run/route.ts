@@ -4,7 +4,7 @@ import { addSpend } from "@/lib/store";
 import { clearPins, getPinterest, markPin, searchPins } from "@/lib/pinterest";
 import { deleteDraft, makePost, type Target } from "@/lib/postWriter";
 import { pollSrImage, rerollSrImage } from "@/lib/srWriter";
-import { STARTER_PAGES, addNichePages, importFilePosts, type FileRow, setNicheOn, getRadar, addWatch, markRadarPost, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
+import { STARTER_PAGES, importFilePosts, type FileRow, setNicheOn, getRadar, addWatch, markRadarPost, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
 
 export const maxDuration = 300;
 
@@ -51,17 +51,15 @@ export async function POST(request: Request) {
     case "radarFind":
       return NextResponse.json({ message: await startFind(b.pageId) });
     case "radarScan":
-      return NextResponse.json({ message: await startScan(b.pageId) });
+      return NextResponse.json({ message: await startScan(b.pageId, b.target || undefined) });
     case "radarStep":
       return NextResponse.json({ message: await stepRadar(b.pageId) });
     case "radarAdd":
-      await addWatch(b.pageId, b.url ?? "");
+      await addWatch(b.pageId, b.url ?? "", b.target);
       return NextResponse.json({ message: "added" });
     case "radarStarter":
       await addWatch(b.pageId, STARTER_PAGES.join(" "));
       return NextResponse.json({ message: "Added the recommended pages. Press “Read pages now”." });
-    case "radarNiches":
-      return NextResponse.json({ message: await addNichePages(b.pageId) });
     case "radarImport":
       return NextResponse.json({ message: await importFilePosts(b.pageId, b.rows ?? []) });
     case "radarNicheOn":

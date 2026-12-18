@@ -12,7 +12,7 @@ import Radar from "@/components/Radar";
 import Review from "@/components/Review";
 import SearchPlan from "@/components/SearchPlan";
 import { getCandidates, getConfig, getIdeas, getSpend, getState } from "@/lib/store";
-import { getRadar, ownGrades } from "@/lib/radar";
+import { seedNiches, ownGrades } from "@/lib/radar";
 import { getPinterest } from "@/lib/pinterest";
 import { walletBalance } from "@/lib/monid";
 import type { GroupStat } from "@/lib/types";
@@ -92,7 +92,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
     );
   }
 
-  const [ideas, state, candidates, radar, pins, drafts] = await Promise.all([getIdeas(page.id), getState(page.id), getCandidates(page.id), getRadar(page.id), getPinterest(page.id), getDrafts(page.id)]);
+  const [ideas, state, candidates, radar, pins, drafts] = await Promise.all([getIdeas(page.id), getState(page.id), getCandidates(page.id), seedNiches(page.id), getPinterest(page.id), getDrafts(page.id)]);
   const mine = ownGrades(state.ownPosts);
   const a = state.analysis;
   const running = !!state.job && (state.job.status === "collecting" || state.job.status === "writing");

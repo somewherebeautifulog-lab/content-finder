@@ -28,59 +28,6 @@ const WINDOWS = [
   { k: 0, label: "Saved best" },
 ] as const;
 
-/** Parses a CSV file (quoted fields may hold commas, quotes and new lines). */
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let f = "";
-  let q = false;
-  const t = text.replace(/^\uFEFF/, "");
-  for (let i = 0; i < t.length; i++) {
-    const c = t[i];
-    if (q) {
-      if (c === '"' && t[i + 1] === '"') (f += '"'), i++;
-      else if (c === '"') q = false;
-      else f += c;
-    } else if (c === '"') q = true;
-    else if (c === ",") row.push(f), (f = "");
-    else if (c === "\n" || c === "\r") {
-      if (c === "\r" && t[i + 1] === "\n") i++;
-      row.push(f), rows.push(row), (row = []), (f = "");
-    } else f += c;
-  }
-  if (f || row.length) row.push(f), rows.push(row);
-  return rows.filter((r) => r.some((x) => x.trim()));
-}
-
-/** Content Radar export rows -> posts to import (only posts at 1× their page's usual or more). */
-function fileRows(text: string) {
-  const [head, ...rows] = parseCsv(text);
-  const col = (name: string) => head.findIndex((h) => h.trim().toLowerCase().startsWith(name.toLowerCase()));
-  const c = {
-    link: col("Post link"), page: col("Page"), pageUrl: col("Page link"), format: col("Format"), at: col("Published"),
-    times: col("Times its Page"), usual: col("Page's usual"), rea: col("Reactions"), com: col("Comments"), sh: col("Shares"),
-    text: col("Caption"), img: col("Picture link"), id: col("Post id"),
-  };
-  if (c.link < 0 || c.pageUrl < 0 || c.times < 0) return null;
-  return rows
-    .map((r) => ({
-      id: (r[c.id] || r[c.link] || "").split("_").pop()?.replace(/\/+$/, "").split("/").pop() ?? "",
-      url: r[c.link],
-      pageUrl: r[c.pageUrl],
-      pageName: r[c.page],
-      video: /reel|video/i.test(r[c.format] ?? ""),
-      postedAt: (r[c.at] ?? "").replace(" ", "T") + "Z",
-      times: Number(r[c.times]) || 0,
-      usual: Number(r[c.usual]) || 0,
-      reactions: Number(r[c.rea]) || 0,
-      comments: Number(r[c.com]) || 0,
-      shares: Number(r[c.sh]) || 0,
-      text: (r[c.text] ?? "").slice(0, 800),
-      image: r[c.img] || undefined,
-    }))
-    .filter((x) => x.id && x.times >= 1);
-}
-
 // One mark at a time, so two quick clicks can't overwrite each other on the server.
 let markQueue: Promise<unknown> = Promise.resolve();
 function sendMark(pageId: string, id: string, used: boolean) {
@@ -185,27 +132,9 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
   const [url, setUrl] = useState("");
   const [sort, setSort] = useState<"times" | "shares" | "inter">("times");
   const [niche, setNiche] = useState<string>("all");
+  const [addTo, setAddTo] = useState<string>(MY_NICHE);
   const inFlight = useRef(false);
   const working = !!radar.job;
-
-  /** Imports posts from Content Radar export files, one file per request (no read, no cost). */
-  async function importFiles(files: FileList | null) {
-    if (!files?.length) return;
-    setBusy(true);
-    const out: string[] = [];
-    for (const f of Array.from(files)) {
-      const rows = fileRows(await f.text());
-      if (!rows) {
-        out.push(`${f.name}: not a Content Radar export`);
-        continue;
-      }
-      const j = await post("/api/run", { pageId, action: "radarImport", rows });
-      out.push(`${f.name.replace(/\.csv$/i, "")}: ${j.message ?? j.error ?? "?"}`);
-    }
-    setMsg(out.join(" · "));
-    setBusy(false);
-    router.refresh();
-  }
 
   async function act(action: string, extra: object = {}) {
     setBusy(true);
@@ -235,8 +164,6 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
   const nicheOf = new Map(radar.watch.map((w) => [w.url, w.niche ?? MY_NICHE]));
   const nicheOfPost = (p: RadarPost) => nicheOf.get(p.pageUrl) ?? MY_NICHE;
   const niches = [MY_NICHE, ...Object.keys(NICHE_PAGES)];
-  const missingNiches = Object.keys(NICHE_PAGES).filter((n) => !radar.watch.some((w) => w.niche === n));
-  const off = new Set(radar.nicheOff ?? []);
   const inNiche = (p: RadarPost) => niche === "all" || nicheOfPost(p) === niche;
   const pagesShown = radar.watch.filter((w) => niche === "all" || (w.niche ?? MY_NICHE) === niche);
 
@@ -260,8 +187,8 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
       <div className="card">
         <h3 className="title">Viral radar</h3>
         <p className="muted" style={{ marginTop: 0 }}>
-          Posts from pages like yours and from pages in other niches (pick a niche tab below), each compared with <b>its own page&apos;s usual</b> (median reactions + comments +
-          shares of its last 30 posts). 2× = twice what that page normally gets. It reads every page once a day by itself.
+          Posts from pages like yours (read every day by itself) and from pages in other niches (pick a niche tab below and read it when you want), each compared with <b>its own page&apos;s usual</b> (median reactions + comments +
+          shares of its last 30 posts). 2× = twice what that page normally gets.
         </p>
         <div className="btns">
           {!radar.watch.some((w) => w.addedBy === "you") && (
@@ -269,31 +196,12 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
               Add recommended pages
             </button>
           )}
-          {missingNiches.length > 0 && (
-            <button className="primary" disabled={busy || working} onClick={() => act("radarNiches")} title="First read about $2-4, then about $0.40-0.70 a day for all niches">
-              Add pages for {missingNiches.length} niches ({missingNiches.join(", ")})
-            </button>
-          )}
           <button disabled={busy || working} onClick={() => act("radarFind")}>
             Find more pages (~$0.30)
           </button>
           <button className={radar.watch.length ? "primary" : ""} disabled={busy || working || !radar.watch.length} onClick={() => act("radarScan")}>
-            Read pages now
+            Read my page&apos;s radar now
           </button>
-          <label className="btn" style={busy || working ? { opacity: 0.5 } : undefined} title="Content Radar export files (.csv): their posts of pages on your radar are added, free">
-            Import posts from files (free)
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              multiple
-              hidden
-              disabled={busy || working}
-              onChange={(e) => {
-                importFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
-          </label>
         </div>
         {(working || msg) && (
           <p className="muted" style={{ marginBottom: 0 }}>
@@ -358,29 +266,40 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
           <div className="chips" style={{ marginBottom: 6 }}>
             <span className="muted">Niche:</span>
             {["all", ...niches].map((n) => (
-              <button key={n} className={`chip ${niche === n ? "on" : ""}`} onClick={() => setNiche(n)}>
+              <button
+                key={n}
+                className={`chip ${niche === n ? "on" : ""}`}
+                onClick={() => {
+                  setNiche(n);
+                  if (n !== "all") setAddTo(n);
+                }}
+              >
                 {n === "all" ? "All niches" : n}
-                {n !== "all" && off.has(n) ? " (off)" : ""}
               </button>
             ))}
           </div>
         )}
-        {niche !== "all" && !pagesShown.length && (
-          <p style={{ margin: "0 0 6px" }}>
-            No pages in {niche} yet.{" "}
-            <button className="primary small" disabled={busy || working} onClick={() => act("radarNiches")}>
-              Add the niche pages
-            </button>{" "}
-            <span className="muted">then press “Read pages now”.</span>
-          </p>
-        )}
-        {niche !== "all" && !!pagesShown.length && (
+        {niche !== "all" && (
           <p className="muted" style={{ margin: "0 0 6px" }}>
             {pagesShown.length} pages in {niche} ·{" "}
-            {off.has(niche) ? "not read now (saves money); its posts stay" : "read every day"}{" "}
-            <button className="small" disabled={busy || working} onClick={() => act("radarNicheOn", { target: niche, used: off.has(niche) })}>
-              {off.has(niche) ? "Turn reading on" : "Turn reading off"}
-            </button>
+            {niche === MY_NICHE
+              ? "read every day by itself"
+              : radar.nicheReadAt?.[niche]
+                ? `last read ${new Date(radar.nicheReadAt[niche]).toLocaleString()}`
+                : "not read yet"}
+            {niche !== MY_NICHE && !!pagesShown.length && (
+              <>
+                {" "}
+                <button
+                  className="primary small"
+                  disabled={busy || working}
+                  onClick={() => act("radarScan", { target: niche })}
+                  title="About $0.05 a page the first time, then about $0.01-0.02 a page"
+                >
+                  Read {niche} now
+                </button>
+              </>
+            )}
           </p>
         )}
         <div className="chips" style={{ marginBottom: 6 }}>
@@ -439,14 +358,21 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
             Pages on your radar ({niche === "all" ? radar.watch.length : `${pagesShown.length} in ${niche}`})
           </b>
         </summary>
-        <p className="muted">Remove any that don&apos;t fit. Add pages you know: paste one or many links (one per line).</p>
+        <p className="muted">Remove any that don&apos;t fit. Add pages you know: paste one or many links (one per line) and pick their niche.</p>
         <div className="row" style={{ gap: 6, marginBottom: 8 }}>
           <textarea value={url} onChange={(e) => setUrl(e.target.value)} placeholder="facebook.com/somepage" rows={2} style={{ flex: 1 }} />
+          <select value={addTo} onChange={(e) => setAddTo(e.target.value)} style={{ maxWidth: 170 }}>
+            {niches.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
           <button
             className="small"
             disabled={!url.trim() || busy}
             onClick={async () => {
-              await act("radarAdd", { url });
+              await act("radarAdd", { url, target: addTo });
               setUrl("");
             }}
           >
