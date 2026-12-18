@@ -162,7 +162,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
   // Niche tabs: "My page" (pages like yours) plus each niche that has pages.
   const nicheOf = new Map(radar.watch.map((w) => [w.url, w.niche ?? MY_NICHE]));
   const nicheOfPost = (p: RadarPost) => nicheOf.get(p.pageUrl) ?? MY_NICHE;
-  const niches = [MY_NICHE, ...Object.keys(NICHE_PAGES)].filter((n) => radar.watch.some((w) => (w.niche ?? MY_NICHE) === n));
+  const niches = [MY_NICHE, ...Object.keys(NICHE_PAGES)];
   const missingNiches = Object.keys(NICHE_PAGES).filter((n) => !radar.watch.some((w) => w.niche === n));
   const off = new Set(radar.nicheOff ?? []);
   const inNiche = (p: RadarPost) => niche === "all" || nicheOfPost(p) === niche;
@@ -268,7 +268,7 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
       )}
 
       <div className="card">
-        {niches.length > 1 && (
+        {(
           <div className="chips" style={{ marginBottom: 6 }}>
             <span className="muted">Niche:</span>
             {["all", ...niches].map((n) => (
@@ -279,7 +279,16 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
             ))}
           </div>
         )}
-        {niche !== "all" && (
+        {niche !== "all" && !pagesShown.length && (
+          <p style={{ margin: "0 0 6px" }}>
+            No pages in {niche} yet.{" "}
+            <button className="primary small" disabled={busy || working} onClick={() => act("radarNiches")}>
+              Add the niche pages
+            </button>{" "}
+            <span className="muted">then press “Read pages now”.</span>
+          </p>
+        )}
+        {niche !== "all" && !!pagesShown.length && (
           <p className="muted" style={{ margin: "0 0 6px" }}>
             {pagesShown.length} pages in {niche} ·{" "}
             {off.has(niche) ? "not read now (saves money); its posts stay" : "read every day"}{" "}
