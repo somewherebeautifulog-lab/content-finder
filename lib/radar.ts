@@ -663,7 +663,7 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
   const job = r.job;
   if (!job) return r.message ?? "idle";
   if (job.busyUntil && job.busyUntil > Date.now()) return r.message ?? "working…";
-  job.busyUntil = Date.now() + budgetMs + 20_000;
+  job.busyUntil = Date.now() + budgetMs + 60_000; // room for the last round's reads (sync, up to ~15 s)
   await saveRadar(pageId, r);
   const fresh = Date.now() - FRESH_DAYS * day;
   const refresh = Date.now() - REFRESH_DAYS * day;
@@ -674,7 +674,10 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
   while (Date.now() - t0 < budgetMs) {
     const open = job.runs.filter((x) => !x.done && x.runId);
     if (!open.length) break;
+    // Next reads are started together after the round (each takes ~5 s; one by one they ran past Vercel's limit).
+    const next: Promise<void>[] = [];
     for (const run of open) {
+      if (Date.now() - t0 > budgetMs) break; // the rest waits for the next step; progress so far is saved
       let res: MonidRun;
       try {
         res = await getRun(run.runId!);
@@ -735,15 +738,16 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
       const needBaseline = w.seen.length < BASELINE && run.depth < MAX_READS;
       const needFresh = oldest > fresh && run.depth < MAX_READS;
       if (cursor && posts.length && !allKnown && (needBaseline || needFresh)) {
-        const next: RadarRun = { pageUrl: w.url, depth: run.depth + 1, done: false };
-        job.runs.push(next);
-        await start(next, () => postsRun(pageId, job.id, w.url, next.depth, cursor));
+        const more: RadarRun = { pageUrl: w.url, depth: run.depth + 1, done: false };
+        job.runs.push(more);
+        next.push(start(more, () => postsRun(pageId, job.id, w.url, more.depth, cursor)));
       } else {
         // Stopped: true when the limit, not the 7-day line or the page's end, stopped it.
         w.cover = { posts: 0, cut: !!cursor && posts.length > 0 && !allKnown && oldest > fresh && run.depth >= MAX_READS };
       }
     }
-    if (job.runs.some((x) => !x.done)) await sleep(3000);
+    await Promise.all(next);
+    if (job.runs.some((x) => !x.done) && Date.now() - t0 < budgetMs) await sleep(3000);
   }
 
   if (added) job.found = (job.found ?? 0) + added;
