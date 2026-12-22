@@ -817,5 +817,15 @@ export async function stepRadar(pageId: string, budgetMs = 45_000): Promise<stri
   return r.message ?? "done";
 }
 
+/** Ends a running read now: posts already read are kept and graded, unread pages wait for the next read. */
+export async function stopRadar(pageId: string): Promise<string> {
+  const r = await getRadar(pageId);
+  if (!r.job) return r.message ?? "Nothing is running";
+  for (const run of r.job.runs) if (!run.done) run.done = true;
+  r.job.busyUntil = undefined;
+  await saveRadar(pageId, r);
+  return stepRadar(pageId, 0);
+}
+
 /** Saves a fresh radar state. */
 export { saveRadar };

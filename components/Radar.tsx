@@ -162,9 +162,14 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
     const tick = async () => {
       if (inFlight.current) return;
       inFlight.current = true;
-      const j = await post("/api/run", { pageId, action: "radarStep" });
-      if (j.message) setMsg(j.message);
-      inFlight.current = false;
+      try {
+        const j = await post("/api/run", { pageId, action: "radarStep" });
+        if (j.message || j.error) setMsg(j.message ?? `Still working (last check: ${j.error})`);
+      } catch {
+        // network hiccup: the next check in 15 s tries again
+      } finally {
+        inFlight.current = false;
+      }
       router.refresh();
     };
     tick();
@@ -235,6 +240,14 @@ export default function Radar({ pageId, radar }: { pageId: string; radar: RadarD
           <p className="muted" style={{ marginBottom: 0 }}>
             {working && <span className="spin" />} {msg}
             {working && " · keep this page open, it updates every 15 seconds"}
+            {working && (
+              <>
+                {" "}
+                <button className="small" disabled={busy} onClick={() => act("radarStop")}>
+                  Stop reading (keep what it found)
+                </button>
+              </>
+            )}
           </p>
         )}
         {radar.lastScanAt && !working && <p className="muted" style={{ marginBottom: 0 }}>Last read {new Date(radar.lastScanAt).toLocaleString()}</p>}

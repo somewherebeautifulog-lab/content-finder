@@ -4,11 +4,11 @@ import { addSpend } from "@/lib/store";
 import { clearPins, getPinterest, markPin, searchPins } from "@/lib/pinterest";
 import { deleteDraft, makePost, type Target } from "@/lib/postWriter";
 import { pollSrImage, rerollSrImage } from "@/lib/srWriter";
-import { STARTER_PAGES, getOldPosts, importFilePosts, type FileRow, setNicheOn, getRadar, addWatch, markRadarPost, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar } from "@/lib/radar";
+import { STARTER_PAGES, getOldPosts, importFilePosts, type FileRow, setNicheOn, getRadar, addWatch, markRadarPost, clearAuto, dismissSuggestions, removeWatch, startFind, startScan, stepRadar, stopRadar } from "@/lib/radar";
 
 export const maxDuration = 300;
 
-type Body = { pageId: string; url?: string; action: "makePost" | "draftDelete" | "srImage" | "srReroll" | "pinSearch" | "pinClear" | "pinUse" | "radarUse" | "radarFind" | "radarScan" | "radarStep" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarNiches" | "radarNicheOn" | "radarImport" | "radarOld" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; onlyNew?: boolean; id?: string; used?: boolean; target?: string; kind?: "radar" | "pin"; note?: string; rows?: FileRow[] };
+type Body = { pageId: string; url?: string; action: "makePost" | "draftDelete" | "srImage" | "srReroll" | "pinSearch" | "pinClear" | "pinUse" | "radarUse" | "radarFind" | "radarScan" | "radarStep" | "radarStop" | "radarAdd" | "radarRemove" | "radarClearAuto" | "radarNiches" | "radarNicheOn" | "radarImport" | "radarOld" | "radarDismiss" | "radarStarter" | "analyze" | "fetchOwn" | "viral" | "preview" | "search" | "collect" | "write" | "findPages"; keys?: string[]; query?: string; queries?: string; only?: string; onlyNew?: boolean; id?: string; used?: boolean; target?: string; kind?: "radar" | "pin"; note?: string; rows?: FileRow[] };
 
 /** Every step the app can start by hand. */
 export async function POST(request: Request) {
@@ -53,7 +53,14 @@ export async function POST(request: Request) {
     case "radarScan":
       return NextResponse.json({ message: await startScan(b.pageId, b.target || undefined) });
     case "radarStep":
-      return NextResponse.json({ message: await stepRadar(b.pageId) });
+      try {
+        return NextResponse.json({ message: await stepRadar(b.pageId) });
+      } catch (e) {
+        console.error("radarStep", e);
+        return NextResponse.json({ message: `The read hit an error, retrying: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) });
+      }
+    case "radarStop":
+      return NextResponse.json({ message: await stopRadar(b.pageId) });
     case "radarAdd":
       await addWatch(b.pageId, b.url ?? "", b.target);
       return NextResponse.json({ message: "added" });
