@@ -3,6 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+/** One-click niches: topic plus their main subreddits (you can still edit both). */
+const NICHES: { topic: string; subs: string }[] = [
+  { topic: "crochet", subs: "crochet, Amigurumi, CrochetHelp, crochetpatterns, Brochet, Tunisiancrochet" },
+  { topic: "gardening", subs: "gardening, vegetablegardening, houseplants, permaculture, IndoorGarden" },
+  { topic: "farming", subs: "farming, homestead, BackYardChickens, agriculture, smallfarm" },
+];
+
 export default function NewHunt() {
   const router = useRouter();
   const [topic, setTopic] = useState("");
@@ -32,6 +39,21 @@ export default function NewHunt() {
   return (
     <form className="card" onSubmit={start}>
       <h3 className="title">New hunt</h3>
+      <div className="btns" style={{ marginBottom: 8 }}>
+        {NICHES.map((n) => (
+          <button
+            type="button"
+            key={n.topic}
+            className={topic === n.topic ? "primary" : ""}
+            onClick={() => {
+              setTopic(n.topic);
+              setSubs(n.subs);
+            }}
+          >
+            {n.topic[0].toUpperCase() + n.topic.slice(1)}
+          </button>
+        ))}
+      </div>
       <label htmlFor="topic">Topic</label>
       <input id="topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. budgeting, meal planning, invoicing" required maxLength={80} />
       <label htmlFor="subs">Subreddits (recommended, up to 8)</label>

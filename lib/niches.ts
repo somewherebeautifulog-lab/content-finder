@@ -146,4 +146,22 @@ export const NICHE_PAGES: Record<string, [string, string][]> = {
     ["1172880349233761", "The FFF Club"],
     ["415681015196158", "Mind Blowing Facts"],
   ],
+  // Dec 23, 2026: pages behind the most-shared crochet posts of Dec 1-23 (Facebook post search:
+  // crochet pattern, crochet blanket, amigurumi, granny square). Pages only, no personal profiles.
+  Crochet: [
+    ["100064336740574", "Rodi Crochet Studio"],
+    ["61594602577619", "The Wumis"],
+    ["100063817265841", "Green Frog Crochet"],
+    ["61596204310548", "Colorful Hook Stories"],
+    ["61595991876293", "Crochet Trellis"],
+    ["61596005194798", "Cozy Petal Crafts"],
+    ["61597256380580", "Amigurumi for beginners"],
+    ["61596891315447", "Rouhi Crochet"],
+    ["61596972004075", "Crochet World"],
+    ["61590130367440", "Elegant Crochet Lace"],
+    ["61568212514375", "Crochet Dresses"],
+    ["100063891852084", "Everything Crochet Web"],
+    ["100067874611589", "Amigurumi Today"],
+    ["61596003578892", "The Crafty Hook"],
+  ],
 };

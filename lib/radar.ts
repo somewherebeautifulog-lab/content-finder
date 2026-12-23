@@ -600,7 +600,7 @@ export async function startFind(pageId: string): Promise<string> {
         startRun({
           provider: "anyapi",
           endpoint: "/facebook.search_posts",
-          input: { body: { query: run.query, route: "dolphin", limit: 20, startDate: d(from), endDate: d(end), location: FIND_LOCATION, max_cost_usd: 0.02 } },
+          input: { body: { query: run.query, route: "gibbon", limit: 20, startDate: d(from), endDate: d(end), location: FIND_LOCATION, max_cost_usd: 0.02 } },
           maxCost: 0.021,
           tag: `content-finder-${pageId}`,
           idempotencyKey: `${job.id}-${i}`,

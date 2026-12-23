@@ -72,7 +72,7 @@ export const fbRecentSearch = (q: string, startDate: string, endDate: string): R
   query: q,
   provider: "anyapi",
   endpoint: "/facebook.search_posts",
-  input: { body: { query: q, route: "dolphin", limit: 20, startDate, endDate, max_cost_usd: 0.02 } },
+  input: { body: { query: q, route: "gibbon", limit: 20, startDate, endDate, max_cost_usd: 0.02 } },
   expected: 20,
   estUsd: 0.016,
   maxCost: 0.021,
