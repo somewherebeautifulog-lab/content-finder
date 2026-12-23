@@ -73,6 +73,24 @@ export interface Problem {
   saved?: boolean;
 }
 
+/** Humor mode: a running joke crafters share, with lines ready for a shirt, mug or pin. */
+export interface Joke {
+  theme: string;
+  why: string;
+  /** Distinct people who joke about it (counted from the refs). */
+  people: number;
+  /** Upvotes of the posts and comments it comes from. */
+  upvotes: number;
+  refs: SourceRef[];
+  quotes: { text: string; source?: SourceRef }[];
+  /** Short original lines for a T-shirt, mug or Pinterest quote pin. */
+  lines: string[];
+  score: number;
+  saved?: boolean;
+}
+
+export type HuntMode = "ideas" | "humor";
+
 export type StepName = "reddit" | "comments" | "apps" | "analyze";
 export type StepState = "todo" | "running" | "done" | "error" | "skip";
 
@@ -87,6 +105,9 @@ export interface Hunt {
   apps: AppInfo[];
   summary?: string;
   problems: Problem[];
+  /** "humor": funny posts and T-shirt lines instead of app ideas. */
+  mode?: HuntMode;
+  jokes?: Joke[];
   costUsd: number;
 }
 
@@ -99,5 +120,6 @@ export interface HuntSummary {
   apps: number;
   problems: number;
   top?: string;
+  humor?: boolean;
   done: boolean;
 }

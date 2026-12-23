@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { askJson } from "./llm";
-import type { Hunt, Problem, SourceRef } from "./types";
+import type { Hunt, Joke, Problem, SourceRef } from "./types";
 
 const MAX_POSTS = 45;
 const MAX_COMMENTS = 12;
@@ -98,4 +98,66 @@ ${text}`;
   });
   problems.sort((a, b) => Number(b.people >= 3) - Number(a.people >= 3) || b.score - a.score || b.people - a.people);
   return { summary: data.summary, problems, costUsd };
+}
+
+const humorSchema = z.object({
+  summary: z.string().describe("2-3 sentences: what these crafters joke about most, in plain words"),
+  jokes: z
+    .array(
+      z.object({
+        theme: z.string().describe("The running joke in a few words, e.g. 'Buying more yarn before finishing the stash'"),
+        why: z.string().describe("One sentence: why it is funny or relatable to this crowd"),
+        refs: z.array(z.string()).describe("EVERY label (R3, C3.2…) of a post or comment that makes this same joke. Include all of them."),
+        quotes: z
+          .array(z.object({ text: z.string().describe("Exact funny words copied from the source, at most 25 words"), ref: z.string().describe("Label of the source") }))
+          .describe("2-4 of the funniest exact lines"),
+        lines: z
+          .array(z.string().describe("A short, punchy line (max 12 words) for a T-shirt, mug or Pinterest quote pin"))
+          .describe("5-8 ORIGINAL lines on this joke, written fresh in your own words (do not copy a Reddit user's sentence). Mix puns, one-liners and 'I'm the kind of…' lines."),
+        score: z.number().int().min(1).max(10).describe("How well it would sell on a shirt: how many people share the joke, upvotes, how instantly it lands"),
+      }),
+    )
+    .describe("8-14 distinct running jokes, strongest first. Merge duplicates. Skip patterns, tutorials, beginner help, finished-project showcases and anything mean or crude."),
+});
+
+/** Humor mode: the jokes crafters share most, with fresh lines for shirts, mugs and quote pins. */
+export async function analyzeHumor(h: Hunt): Promise<{ summary: string; jokes: Joke[]; costUsd: number }> {
+  const { text, refs } = corpus(h);
+  if (!refs.size) throw new Error("Nothing to analyze yet: no Reddit posts were found");
+  const prompt = `You help a small business that sells funny ${h.topic} T-shirts, mugs and Pinterest quote pins. Topic: "${h.topic}".
+
+Below are the top Reddit posts of the last 12 months from ${h.topic} communities, with their top comments. Each source has a label in brackets. Many image posts only have a title.
+
+Find the running jokes: the funny, relatable things MANY DIFFERENT people say again and again (the yarn stash, "one more row", the partner's reaction, frogging, cats, spending, time it takes...). Ignore patterns, tutorials, beginner questions and project showcases unless the title itself is a joke.
+
+Rules:
+- Themes, refs and quotes come only from the sources. Never invent quotes or numbers.
+- In "refs", list every label that makes the same joke, so the people can be counted.
+- "lines" are YOUR OWN fresh wording, short enough for a shirt. Don't copy a user's sentence word for word, and don't use trademarked names or characters.
+
+SOURCES
+${text}`;
+  const { data, costUsd } = await askJson(humorSchema, prompt);
+  const ups = new Map<string, number>();
+  h.posts.forEach((p, i) => {
+    ups.set(`R${i + 1}`, p.score);
+    (p.topComments ?? []).forEach((c, j) => ups.set(`C${i + 1}.${j + 1}`, c.score));
+  });
+  const clean = (r: string) => r.trim().replace(/^\[|\]$/g, "");
+  const jokes: Joke[] = data.jokes.map((j) => {
+    const labels = [...new Set(j.refs.map(clean))].filter((r) => refs.has(r));
+    const found = labels.map((r) => refs.get(r)!);
+    return {
+      theme: j.theme,
+      why: j.why,
+      people: new Set(found.map((r) => r.author.toLowerCase())).size,
+      upvotes: labels.reduce((s, r) => s + Math.max(0, ups.get(r) ?? 0), 0),
+      refs: found,
+      quotes: j.quotes.map((q) => ({ text: q.text, source: refs.get(clean(q.ref)) })),
+      lines: j.lines,
+      score: j.score,
+    };
+  });
+  jokes.sort((a, b) => b.score - a.score || b.people - a.people || b.upvotes - a.upvotes);
+  return { summary: data.summary, jokes, costUsd };
 }

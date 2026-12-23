@@ -53,7 +53,7 @@ export default function HuntView({ hunt }: { hunt: Hunt }) {
     for (const s of ORDER) {
       if (hunt.steps[s] !== "todo" && hunt.steps[s] !== "running") continue;
       setRunning(s);
-      setMsg(`${STEP_LABEL[s]}… ${s === "analyze" ? "(1–3 minutes)" : "(about 30 seconds)"} Keep this page open.`);
+      setMsg(`${hunt.mode === "humor" && s === "analyze" ? "Claude finds the running jokes" : STEP_LABEL[s]}… ${s === "analyze" ? "(1–3 minutes)" : "(about 30 seconds)"} Keep this page open.`);
       const j = await api({ action: "step", id: hunt.id, step: s });
       if (j.error) {
         setMsg(`Error: ${j.error}`);
@@ -94,6 +94,9 @@ export default function HuntView({ hunt }: { hunt: Hunt }) {
   }
 
   const hot = hunt.problems.filter((p) => p.people >= 3).length;
+  const humor = hunt.mode === "humor";
+  const jokes = hunt.jokes ?? [];
+  const label = (s: StepName) => (humor && s === "analyze" ? "Claude finds the running jokes" : STEP_LABEL[s]);
 
   return (
     <>
@@ -102,7 +105,7 @@ export default function HuntView({ hunt }: { hunt: Hunt }) {
           {ORDER.map((s) => (
             <div key={s} className="step">
               <span>
-                {hunt.steps[s] === "done" ? "✅" : hunt.steps[s] === "error" ? "⚠️" : hunt.steps[s] === "skip" ? "➖" : running === s ? "⏳" : "○"} {STEP_LABEL[s]}
+                {hunt.steps[s] === "done" ? "✅" : hunt.steps[s] === "error" ? "⚠️" : hunt.steps[s] === "skip" ? "➖" : running === s ? "⏳" : "○"} {label(s)}
                 {hunt.stepNotes[s] && <span className="muted"> · {hunt.stepNotes[s]}</span>}
               </span>
               {!running && (hunt.steps[s] === "error" || (s === "analyze" && hunt.steps[s] !== "todo")) && (
@@ -132,17 +135,86 @@ export default function HuntView({ hunt }: { hunt: Hunt }) {
 
       <div className="sub">
         <button className={`chip ${tab === "ideas" ? "on" : ""}`} onClick={() => setTab("ideas")}>
-          Ideas ({hunt.problems.length})
+          {humor ? `Jokes & shirt lines (${jokes.length})` : `Ideas (${hunt.problems.length})`}
         </button>
         <button className={`chip ${tab === "reddit" ? "on" : ""}`} onClick={() => setTab("reddit")}>
           Reddit ({hunt.posts.length})
         </button>
-        <button className={`chip ${tab === "apps" ? "on" : ""}`} onClick={() => setTab("apps")}>
-          Apps ({hunt.apps.length})
-        </button>
+        {!humor && (
+          <button className={`chip ${tab === "apps" ? "on" : ""}`} onClick={() => setTab("apps")}>
+            Apps ({hunt.apps.length})
+          </button>
+        )}
       </div>
 
-      {tab === "ideas" && (
+      {tab === "ideas" && humor && (
+        <>
+          {hunt.summary && (
+            <div className="card">
+              <div className="label" style={{ marginTop: 0 }}>What they joke about</div>
+              <p style={{ margin: "4px 0 0" }}>{hunt.summary}</p>
+            </div>
+          )}
+          {!jokes.length && <p className="muted">{pending.length ? "Jokes appear here when the hunt finishes." : "No jokes yet."}</p>}
+          {jokes.map((j, i) => (
+            <div key={i} className={`card prob ${j.people >= 3 ? "hot" : ""}`}>
+              <div className="row between" style={{ alignItems: "flex-start" }}>
+                <h3 className="title">{j.theme}</h3>
+                <button className="small" style={{ background: "none", fontSize: 20, padding: 0 }} title="Save" onClick={() => toggleSave(i, !j.saved)}>
+                  {j.saved ? "⭐" : "☆"}
+                </button>
+              </div>
+              <div>
+                <span className={`pill ${j.people >= 3 ? "green" : "gray"}`}>
+                  {j.people} {j.people === 1 ? "person" : "people"}
+                </span>
+                <span className="pill">{j.upvotes.toLocaleString("en-US")} upvotes</span>
+                <span className="pill">Shirt score {j.score}/10</span>
+              </div>
+              <p style={{ margin: "8px 0 4px" }}>{j.why}</p>
+              <div className="label">T-shirt / quote lines</div>
+              {j.lines.map((l, k) => (
+                <div key={k} style={{ fontSize: 17, fontWeight: 600, margin: "4px 0" }}>
+                  “{l}”
+                </div>
+              ))}
+              <div className="btns" style={{ marginTop: 6 }}>
+                <button
+                  className="small"
+                  onClick={() => {
+                    navigator.clipboard.writeText(j.lines.join("\n"));
+                    setCopied(i);
+                    setTimeout(() => setCopied(-1), 1500);
+                  }}
+                >
+                  {copied === i ? "Copied ✓" : "Copy lines"}
+                </button>
+              </div>
+              <div className="label">What people said on Reddit</div>
+              {j.quotes.map((q, k) => (
+                <div key={k} className="quote">
+                  “{q.text}”{" "}
+                  {q.source && (
+                    <a href={q.source.url} target="_blank" rel="noreferrer">
+                      {q.source.kind === "comment" ? "comment" : "post"} ↗
+                    </a>
+                  )}
+                </div>
+              ))}
+              <details>
+                <summary>All {j.refs.length} sources</summary>
+                {j.refs.map((r) => (
+                  <div key={r.ref} className="muted">
+                    <a href={r.url} target="_blank" rel="noreferrer">{r.label}</a> · {r.author}
+                  </div>
+                ))}
+              </details>
+            </div>
+          ))}
+        </>
+      )}
+
+      {tab === "ideas" && !humor && (
         <>
           {hunt.summary && (
             <div className="card">

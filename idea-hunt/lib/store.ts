@@ -38,8 +38,9 @@ export function summarize(h: Hunt): HuntSummary {
     costUsd: h.costUsd,
     posts: h.posts.length,
     apps: h.apps.length,
-    problems: h.problems.length,
-    top: best?.title,
+    problems: h.mode === "humor" ? (h.jokes ?? []).length : h.problems.length,
+    top: h.mode === "humor" ? `😂 ${h.jokes?.[0]?.theme ?? "humor hunt"}` : best?.title,
+    humor: h.mode === "humor" || undefined,
     done: Object.values(h.steps).every((s) => s === "done" || s === "skip" || s === "error"),
   };
 }

@@ -32,6 +32,18 @@ const PAIN_RE = [
   /(doesn'?t|does not|never) (work|exist)/i,
 ];
 
+/** Words that show a post is a joke or a relatable confession (humor mode ranking). */
+const FUNNY_RE = [
+  /\b(lol|lmao|haha|😂|🤣)/i,
+  /funny|hilarious|joke|meme|humou?r|pun\b|sarcas/i,
+  /husband|wife|partner|kids?\b|my (cat|dog)/i,
+  /addict|obsess|problem|intervention|enabl/i,
+  /stash|hoard|another (skein|ball)|too much yarn|yarn (store|sale)/i,
+  /one more row|frog(ged|ging)?\b|rip(ped)? it out|yarn chicken/i,
+  /shirt|mug|sticker|sign|quote/i,
+  /\bme\b.*\b(when|every time)|be like|nobody:|pov\b/i,
+];
+
 const YEAR_MS = 365 * 864e5;
 
 interface RawPost {
@@ -54,7 +66,7 @@ export function redditQueries(topic: string): string[] {
   return q;
 }
 
-function toPost(p: RawPost, query: string, since: number): RedditPost | null {
+function toPost(p: RawPost, query: string, since: number, humor = false): RedditPost | null {
   if (!p.id || p.nsfw || !p.title) return null;
   // Ads show up in subreddit listings as posts on a /user/ page with score 0.
   if (p.permalink && !p.permalink.startsWith("/r/")) return null;
@@ -62,7 +74,7 @@ function toPost(p: RawPost, query: string, since: number): RedditPost | null {
   if (created < since) return null; // at most one year old
   const body = (p.selftext ?? "").trim();
   const text = `${p.title}\n${body}`;
-  const pain = PAIN_RE.filter((re) => re.test(text)).length;
+  const pain = (humor ? FUNNY_RE : PAIN_RE).filter((re) => re.test(text)).length;
   const score = p.score ?? 0;
   const comments = p.numComments ?? 0;
   return {
@@ -90,11 +102,11 @@ const MAX_POSTS = 120;
  * so nothing comes from unrelated communities). Without: search all of Reddit
  * for pain phrases together with the topic.
  */
-export async function searchReddit(topic: string, subreddits: string[], key: string): Promise<{ posts: RedditPost[]; costUsd: number; failed: number }> {
-  return subreddits.length ? subredditTop(subreddits, key) : searchAll(topic, key);
+export async function searchReddit(topic: string, subreddits: string[], key: string, humor = false): Promise<{ posts: RedditPost[]; costUsd: number; failed: number }> {
+  return subreddits.length ? subredditTop(subreddits, key, humor) : searchAll(topic, key, humor);
 }
 
-async function subredditTop(subreddits: string[], key: string): Promise<{ posts: RedditPost[]; costUsd: number; failed: number }> {
+async function subredditTop(subreddits: string[], key: string, humor: boolean): Promise<{ posts: RedditPost[]; costUsd: number; failed: number }> {
   let costUsd = 0;
   let failed = 0;
   const since = Date.now() - YEAR_MS;
@@ -119,7 +131,7 @@ async function subredditTop(subreddits: string[], key: string): Promise<{ posts:
       let added = 0;
       for (const raw of data?.posts ?? []) {
         if (raw.subreddit && !wanted.has(raw.subreddit.toLowerCase())) continue;
-        const post = toPost(raw, `r/${sub} top of the year`, since);
+        const post = toPost(raw, `r/${sub} top of the year`, since, humor);
         if (!post || seen.has(post.id)) continue;
         seen.add(post.id);
         list.push(post);
@@ -128,7 +140,7 @@ async function subredditTop(subreddits: string[], key: string): Promise<{ posts:
       cursor = data?.nextCursor ?? undefined;
       if (!cursor || !added) break;
     }
-    // Problems first: posts with pain words, then the most discussed.
+    // Problems (or, in humor mode, jokes) first, then the most discussed.
     list.sort((a, b) => b.rank - a.rank);
     bySub.set(sub, list);
   });
@@ -142,8 +154,11 @@ async function subredditTop(subreddits: string[], key: string): Promise<{ posts:
   return { posts, costUsd, failed };
 }
 
-async function searchAll(topic: string, key: string): Promise<{ posts: RedditPost[]; costUsd: number; failed: number }> {
-  const queries = redditQueries(topic);
+/** Humor mode searches across all of Reddit. */
+const FUNNY_QUERIES = ["funny", "meme", "humor", "joke", "shirt", "addiction", "husband", "stash"];
+
+async function searchAll(topic: string, key: string, humor: boolean): Promise<{ posts: RedditPost[]; costUsd: number; failed: number }> {
+  const queries = humor ? FUNNY_QUERIES.map((w) => `${topic.trim()} ${w}`) : redditQueries(topic);
   let costUsd = 0;
   let failed = 0;
   const since = Date.now() - YEAR_MS;
@@ -164,12 +179,12 @@ async function searchAll(topic: string, key: string): Promise<{ posts: RedditPos
     if (!r.ok) { failed++; continue; }
     const raw = ((r.output as { data?: { posts?: RawPost[] } })?.data?.posts ?? []) as RawPost[];
     for (const p of raw) {
-      const post = toPost(p, query, since);
+      const post = toPost(p, query, since, humor);
       if (post && !byId.has(post.id)) byId.set(post.id, post);
     }
   }
   const posts = [...byId.values()]
-    .filter((p) => p.pain > 0 || p.comments >= 5)
+    .filter((p) => humor || p.pain > 0 || p.comments >= 5)
     .sort((a, b) => b.rank - a.rank)
     .slice(0, MAX_POSTS);
   return { posts, costUsd, failed };

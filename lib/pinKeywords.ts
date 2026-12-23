@@ -199,27 +199,27 @@ grey rock method
 healing after narcissistic abuse
 setting boundaries with toxic people
 
-# Crochet
-easy crochet patterns for beginners
-free crochet blanket pattern
-granny square pattern
-granny square blanket ideas
-crochet amigurumi free pattern
-crochet gifts ideas
-quick crochet christmas gifts
-crochet baby blanket pattern
-crochet cardigan pattern
-crochet bag pattern
-crochet hat pattern easy
-crochet flowers pattern
-crochet stitches for beginners
-vintage crochet patterns
-grandma crochet doily
-crochet home decor ideas
+# Crochet humor (funny quotes, memes, T-shirt designs)
+funny crochet quotes
+crochet humor
+crochet memes funny
+funny crochet shirt
+crochet t shirt design
+yarn addict quotes funny
+funny yarn quotes
+crochet sayings funny
+crocheting puns
+yarn stash humor
+crochet addiction funny
+funny knitting and crochet quotes
+crochet mug quotes
+crocheter gift funny
+i'd rather be crocheting
+crochet sarcasm
 `;
 
 /** Fingerprints of earlier default lists: a saved box still equal to one gets the current default. */
-const OLD_DEFAULTS = [924638193, 282348170, 140040681];
+const OLD_DEFAULTS = [924638193, 282348170, 140040681, -1062275818];
 
 /** Same text, ignoring blank lines and spaces at line ends. */
 function fingerprint(text: string): number {

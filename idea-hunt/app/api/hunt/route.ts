@@ -6,7 +6,7 @@ import type { StepName } from "@/lib/types";
 export const maxDuration = 300;
 
 type Body =
-  | { action: "create"; topic: string; subreddits?: string; reddit?: boolean; apps?: boolean }
+  | { action: "create"; topic: string; subreddits?: string; reddit?: boolean; apps?: boolean; mode?: "ideas" | "humor" }
   | { action: "step"; id: string; step: StepName }
   | { action: "rerun"; id: string; step: StepName }
   | { action: "save"; id: string; index: number; saved: boolean }
@@ -18,8 +18,8 @@ export async function POST(request: Request) {
     switch (b.action) {
       case "create": {
         if (!b.topic?.trim()) return NextResponse.json({ error: "Type a topic first" }, { status: 400 });
-        if (!b.reddit && !b.apps) return NextResponse.json({ error: "Pick Reddit, app reviews or both" }, { status: 400 });
-        const h = newHunt(b.topic, (b.subreddits ?? "").split(/[\s,]+/), !!b.reddit, !!b.apps);
+        if (!b.reddit && !b.apps && b.mode !== "humor") return NextResponse.json({ error: "Pick Reddit, app reviews or both" }, { status: 400 });
+        const h = newHunt(b.topic, (b.subreddits ?? "").split(/[\s,]+/), !!b.reddit, !!b.apps, b.mode === "humor" ? "humor" : "ideas");
         await saveHunt(h);
         return NextResponse.json({ id: h.id });
       }
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
       }
       case "save": {
         const h = await getHunt(b.id);
-        const p = h?.problems[b.index];
+        const p = h?.mode === "humor" ? h.jokes?.[b.index] : h?.problems[b.index];
         if (!h || !p) return NextResponse.json({ error: "Not found" }, { status: 404 });
         p.saved = b.saved || undefined;
         await saveHunt(h);

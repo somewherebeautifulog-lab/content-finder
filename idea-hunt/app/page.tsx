@@ -36,7 +36,7 @@ export default async function Home() {
               <span className="muted">{new Date(h.createdAt).toLocaleDateString()}</span>
             </div>
             <div className="muted">
-              {h.done ? `${h.problems} problems · ${h.posts} posts · ${h.apps} apps` : "Not finished: open to continue"} · ${h.costUsd.toFixed(3)}
+              {h.done ? `${h.problems} ${h.humor ? "jokes" : "problems"} · ${h.posts} posts · ${h.apps} apps` : "Not finished: open to continue"} · ${h.costUsd.toFixed(3)}
             </div>
             {h.top && <div style={{ fontSize: 14, marginTop: 4 }}>Top: {h.top}</div>}
           </Link>
