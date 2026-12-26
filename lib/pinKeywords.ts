@@ -5,6 +5,7 @@
  * one group per angle that went viral. Lines starting with # name a group;
  * the numbers in brackets are the post's rank in that top 100.
  * "Dec #n" is the post's rank among the 152 posts of Dec 1–13 2026.
+ * Dec 26 update: the 61 posts of Dec 1–25 with 100k+ views added new keywords and three groups (classic TV, grief, retirement).
  */
 export const DEFAULT_PIN_TEXT = `# Childhood nostalgia (#1 streetlights, #7 Sundays, #40 1960s wedding, #80 neighbors)
 home before the streetlights came on
@@ -22,6 +23,9 @@ latchkey kid house key on a shoelace
 born between 1946 and 1964 boomer memories
 prices in 1970 vs today
 things we did before cell phones
+lazy sunday afternoons in the 70s
+vintage ladies white gloves for church
+1950s glove etiquette
 
 # Manners & etiquette (#2 manners, #15 good guests, #43 1800s rules, #52 house rules)
 manners every kid should know by 13
@@ -33,6 +37,8 @@ how to be a good house guest
 unwritten family house rules
 boy scout manners 1912
 holiday house guest etiquette strip the bed
+good manners nobody teaches you
+unspoken rules of good manners
 1880s parenting advice
 old etiquette books conversation
 
@@ -59,6 +65,9 @@ pigeon facts
 guinea fowl tick control
 ducks in the garden pest control
 backyard chickens tips
+opossum under the deck in winter
+opossum facts ticks
+training chickens to come when called
 
 # What kids notice / parenting (#5, #17, #20, #26, #49, #68, #89)
 what children notice about their parents
@@ -71,6 +80,8 @@ grandparents and grandchildren bond
 corny jokes for grandkids
 difficult child having a hard morning
 what to say back when kids are unkind
+when your child stops telling you things
+kids play with the box not the toy
 car ride games for kids
 three hand squeezes i love you family tradition
 
@@ -85,6 +96,7 @@ strong mother quotes
 mom waiting up for you
 dad advice quotes
 record family stories questions for parents
+aging mother says she is fine
 
 # Inner peace & letting go (#8, #11, #13, #33, #51, #69, #84, #85)
 circle of control
@@ -101,6 +113,7 @@ quiet sins we carry
 love should add to your life
 when a woman has finally had enough
 enjoying being alone as a woman
+self care calendar one date a month
 tired of people pleasing after 40
 
 # Healthy aging habits (#14, #23, #36, #38, #54, #95)
@@ -112,6 +125,8 @@ stages of sleep explained
 body signals you ignore
 habits of happy people
 morning affirmations for women
+why you wake up before your alarm
+yoga vs pilates for women over 50
 
 # Old-fashioned home & kitchen (#45, #46, #56, #60, #64, #82, #86, #87, #90, #97)
 white vinegar cleaning hacks
@@ -124,6 +139,10 @@ ways to lower electric bill in winter
 bathroom cleaning hacks
 habits of organized homes
 take your shoes off at the door
+grandma's kitchen cleanup routine after sunday dinner
+depression era frugal habits our mothers had
+old fashioned frugal living tips
+drying herbs in a farmhouse kitchen
 simplify life decision fatigue
 
 # Paperwork & preparedness (#25, #35, #94, #99)
@@ -145,6 +164,8 @@ things cats notice about their owners
 senior dog gray muzzle
 are dogs jealous when you hug
 why dogs watch you all the time
+what dogs do at night while you sleep
+why your cat gives you that look
 
 # Seasons & holidays (#34, #63, #77, #79)
 cozy winter evenings dark at 5
@@ -156,6 +177,7 @@ saving and ironing christmas wrapping paper
 thanksgiving boomers vs millennials
 holiday stress boundaries
 halloween jokes for kids
+christmas songs from the 1940s history
 
 # Older women living alone (Dec #1, #13, #40)
 living alone after 80
@@ -170,6 +192,7 @@ farm kid chores at 12
 grandpa's rules on the farm
 grandpa's old fashioned fixes
 grandma's homemaking skills bread and canning
+things farm parents said it will only take a few minutes
 
 # Marriage that lasts (Dec #18, #23, #29, #44)
 couples daily check in questions
@@ -177,6 +200,8 @@ boomer parents love language
 how cooked is your husband chart
 conversations to have before marriage
 marriage friendship long lasting love
+the hard years of marriage nobody talks about
+families falling out over small things
 
 # Local customs for American travelers (Dec #10, #12, #19, #22, #56)
 germany customs for american tourists
@@ -184,6 +209,29 @@ ireland pub etiquette for visitors
 england travel etiquette tips
 mexico travel customs to know
 spain dinner time customs
+scotland customs for american visitors
+tracing scottish ancestry trip
+greece travel customs and etiquette
+brazil customs for american travelers
+italy travel etiquette for americans
+
+# Classic TV & movie nostalgia (Dec 23: Clint Eastwood 716k views)
+clint eastwood westerns nostalgia
+old westerns we watched with dad
+drive in movie memories
+classic tv shows of the 60s and 70s
+
+# Grief & losing parents (Dec 20: grandmother who feels like an orphan 471k, Dec 14 losing dad)
+losing your mother as an adult
+feeling like an orphan after losing parents
+grief hits in the grocery store
+losing your father quotes
+
+# Retirement & life after 60 (Dec 16: alarm clock stops ringing 555k, Dec 19 closet)
+adjusting to retirement emotions
+first year of retirement what nobody tells you
+letting go of clothes that no longer fit
+funny signs your mother does not work here
 
 # Narcissists & manipulative people
 narcissist traits
@@ -219,7 +267,7 @@ crochet sarcasm
 `;
 
 /** Fingerprints of earlier default lists: a saved box still equal to one gets the current default. */
-const OLD_DEFAULTS = [924638193, 282348170, 140040681, -1062275818];
+const OLD_DEFAULTS = [924638193, 282348170, 140040681, -1062275818, -1298931747];
 
 /** Same text, ignoring blank lines and spaces at line ends. */
 function fingerprint(text: string): number {
